@@ -242,3 +242,10 @@ class Unmeasured(unittest.TestCase):
         k = kpis(self.store, self.store.windows_between(end - 86400, end), [], end - 86400, end)
         self.assertFalse(k["uptime"]["ongoing"])
         self.assertLess(k["uptime"]["since"], self.day1 + 3600)           # since measuring began, not 23:00
+
+    @unittest.skipUnless(HAVE_WEB, "web extra not installed")
+    def test_the_last_24_hours_do_not_count_it(self):
+        from isitmyisp import settings as settings_mod
+        from isitmyisp.webapp import views
+        d = views.dashboard_data(self.store, settings_mod.load(self.store), now=self.day1 + 86400)
+        self.assertEqual((d.incidents_24h, d.day["n"]), (0, 0))

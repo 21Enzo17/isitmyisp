@@ -13,7 +13,7 @@ import threading
 import time
 from datetime import datetime
 
-from .report import availability, fmt_pct, union
+from .report import UNMEASURED, availability, fmt_pct, union
 from .store import Store
 
 KEY = "monthly_report"
@@ -139,7 +139,7 @@ def summary(store: Store, start: float, end: float, lang: str, public_url: str =
     # count only the stretch that was actually measured (a probe installed mid-month)
     start, end = max(start, windows[0][0] - windows[0][1]), min(end, windows[-1][0])
     pct = fmt_pct(availability(windows))
-    incs = store.incidents_between(start, end)
+    incs = [i for i in store.incidents_between(start, end) if i.code not in UNMEASURED]   # not measuring isn't a problem
     bad = union(incs, start, end)            # every minute with a problem counts once
     total = sum(b - a for a, b in bad)
     if not incs:

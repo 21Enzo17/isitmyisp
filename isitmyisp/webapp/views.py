@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from .. import mos as mos_mod
 from ..api import is_stale
 from ..report import (
+    UNMEASURED,
     _anchor_series,
     _midnight,
     availability,
@@ -190,7 +191,7 @@ def dashboard_data(store: Store, settings: Settings, now: float | None = None, l
     if windows:
         start = max(start, windows[0][0] - windows[0][1])
         d.healthy_pct = fmt_pct(availability(windows))
-        incs = store.incidents_between(start, now)
+        incs = [i for i in store.incidents_between(start, now) if i.code not in UNMEASURED]
         d.incidents_24h = len(incs)
         d.worst_24h = f"{max((i.peak_loss for i in incs), default=0.0):.1f}%"
         by: dict[str, int] = {}
