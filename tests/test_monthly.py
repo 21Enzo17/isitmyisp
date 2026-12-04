@@ -101,6 +101,12 @@ class Monthly(unittest.TestCase):
         self.assertIn("3 incidents, 1 h 45 min in total", body)    # 10:00-10:30 and 12:00-13:15, not 2 h 15 min
         self.assertIn("Worst day: 2026-10-14, 1 h 45 min", body)
 
+    def test_time_it_could_not_measure_is_not_an_incident(self):
+        a = self.store.open_incident("no_data", [], ts=ts("2026-10-14 20:00"))
+        self.store.close_incident(a, ts=ts("2026-10-14 20:50"))
+        body = monthly.summary(self.store, *monthly.previous_month(ts("2026-11-01 08:00"))[:2], "en")[1]
+        self.assertIn("1 incident, 30 min in total", body)            # only the ISP one in setUp
+
     def test_clear_errors_without_an_email_server(self):
         alerts.save(self.store, {**alerts.load(self.store), "email": {**alerts.load(self.store)["email"], "host": ""}})
         with self.assertRaises(monthly.MonthlyError) as e:

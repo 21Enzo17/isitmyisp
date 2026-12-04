@@ -94,6 +94,14 @@ class AlertDispatch(StoreCase):
         self.alerter.tick(now=t0 + 360, background=False)
         self.assertEqual([e for e, _, _ in self.sent], ["incident_opened", "incident_closed"])
 
+    def test_time_it_could_not_measure_never_alerts(self):
+        t0 = time.time() - 3600
+        iid = self.store.open_incident("no_data", [], ts=t0)   # the monitor unplugged: back online, still open
+        self.alerter.tick(now=t0 + 1800, background=False)
+        self.store.close_incident(iid, ts=t0 + 1900)
+        self.alerter.tick(now=t0 + 1950, background=False)
+        self.assertEqual(self.sent, [])
+
     def test_short_incident_never_alerts(self):
         t0 = time.time() - 600
         iid = self.store.open_incident("local", [], ts=t0)

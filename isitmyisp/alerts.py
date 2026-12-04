@@ -21,6 +21,7 @@ from email.message import EmailMessage
 from urllib.parse import urlparse
 
 from . import __version__
+from .report import UNMEASURED
 from .store import Incident, Store
 from .texts import ADVICE, VERDICT
 
@@ -335,7 +336,8 @@ class Alerter:
         self.store.skip_close_alerts_for_unalerted()
         opened, closed = self.store.incidents_to_alert()
         for inc in opened:
-            if now - inc.opened < cfg["min_minutes"] * 60:
+            # the monitor couldn't measure (its own cable out): nothing to tell, and it'd arrive late anyway
+            if inc.code in UNMEASURED or now - inc.opened < cfg["min_minutes"] * 60:
                 continue
             self._send(cfg, inc, "opened", lang, now)
         for inc in closed:
@@ -353,7 +355,7 @@ class Alerter:
         closed_at = hours_mod.previous_close(bh, opened_at)
         held = [] if closed_at is None else [
             i for i in self.store.incidents_between(closed_at, opened_at, scope=None)
-            if closed_at <= i.opened < opened_at and i.closed is not None
+            if closed_at <= i.opened < opened_at and i.closed is not None and i.code not in UNMEASURED
             and i.duration(now) >= cfg["min_minutes"] * 60]
         if held:
             title, body = digest(held, lang, cfg.get("public_url", ""), now)

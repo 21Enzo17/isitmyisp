@@ -313,12 +313,20 @@ R = {
 # Windows in which your internet worked: all fine, or only some destinations failing (that's on them,
 # not on your connection). A DNS failure isn't here: with no resolver answering, nothing loads.
 AVAILABLE = ("ok", "remote")
+# Windows that say nothing about your internet: a speed test filling the link, or the monitor unable to
+# measure at all (the computer unplugged, starting up). Neither healthy nor a problem: not measured time.
+UNMEASURED = ("speedtest", "no_data")
+
+
+def is_cut(code: str) -> bool:
+    """Whether an incident with this code is time your internet didn't work."""
+    return code not in AVAILABLE and code not in UNMEASURED
 
 
 def availability(windows) -> float | None:
     """Share (0-100) of the measured time in which your internet worked; None if nothing was measured.
-    `windows` are (ts, seconds, code) rows; a speed test is neither available nor a problem."""
-    measured = sum(w[1] for w in windows if w[2] != "speedtest")
+    `windows` are (ts, seconds, code) rows; UNMEASURED ones are neither available nor a problem."""
+    measured = sum(w[1] for w in windows if w[2] not in UNMEASURED)
     return 100 * sum(w[1] for w in windows if w[2] in AVAILABLE) / measured if measured else None
 
 
@@ -375,7 +383,7 @@ def daily(store: Store, start: float, end: float) -> list[Day]:
         day.before = day.before and not mine    # the first window's middle can fall on the day before its end
         bad: dict[str, float] = defaultdict(float)
         for _, s, code in mine:
-            if code != "speedtest":
+            if code not in UNMEASURED:
                 day.measured += s
                 if code not in AVAILABLE:
                     bad[code] += s
@@ -928,7 +936,7 @@ def build_report(store: Store, start: float, end: float, lang: str = "en", now: 
     if windows:
         start = max(start, windows[0][0] - windows[0][1])
         end = min(end, windows[-1][0])
-    measured = sum(w[1] for w in windows if w[2] != "speedtest")  # a speed test is neither healthy nor a problem
+    measured = sum(w[1] for w in windows if w[2] not in UNMEASURED)  # neither healthy nor a problem
     pct = fmt_pct(availability(windows))
     total_bad = sum(i.duration(now) for i in incidents)
     from . import hours as hours_mod
@@ -971,8 +979,9 @@ def build_report(store: Store, start: float, end: float, lang: str = "en", now: 
 
     # ======== 1. the summary for you: plain words, one page
     # a cut is time your internet didn't work: "only some destinations failed" isn't one (the annex lists it)
-    cuts = [i for i in incidents if i.code not in AVAILABLE]
-    n_remote = len(incidents) - len(cuts)
+    # nor is time the monitor couldn't measure
+    cuts = [i for i in incidents if is_cut(i.code)]
+    n_remote = sum(1 for i in incidents if i.code in AVAILABLE)
     n = len(cuts)
     k_isp = sum(1 for i in cuts if i.code in ISP_CODES)
     k_home = sum(1 for i in cuts if i.code in YOU_CODES)
@@ -1009,9 +1018,9 @@ def build_report(store: Store, start: float, end: float, lang: str = "en", now: 
     # against the same stretch just before, when it was measured too
     span = end - start
     p_windows = store.windows_between(start - span, start)
-    p_measured = sum(w[1] for w in p_windows if w[2] != "speedtest")
+    p_measured = sum(w[1] for w in p_windows if w[2] not in UNMEASURED)
     if p_measured >= .5 * measured > 0:
-        p_inc = [i for i in store.incidents_between(start - span, start) if i.code not in AVAILABLE]
+        p_inc = [i for i in store.incidents_between(start - span, start) if is_cut(i.code)]
         p_bad = sum(b - a for a, b in union(p_inc, start - span, start))
         p_pct = availability(p_windows)
         trend = (t["cmp_better"] if total_bad < p_bad * .8 else t["cmp_worse"] if total_bad > p_bad * 1.2 + 60

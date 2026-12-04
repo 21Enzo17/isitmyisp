@@ -188,7 +188,8 @@ class Monitor:
         for svc, checks in services:
             self._step_service(svc, checks, v.code in INTERNET_OK, now)
         for dev, checks in devices:                 # your own network is fine unless the verdict says so
-            self._step_device(dev, checks, v.code not in ("local", "loop"), now)
+            # (or the monitor couldn't measure at all: its own cable out, so nothing could answer)
+            self._step_device(dev, checks, v.code not in ("local", "loop", "no_data"), now)
         self.store.commit()
         return StepResult(v, tr, self.incident_id, tunnel_results)
 

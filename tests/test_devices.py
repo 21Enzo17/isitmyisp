@@ -82,7 +82,7 @@ class Incidents(unittest.TestCase):
         self.store.close()
         self.tmp.cleanup()
 
-    def run_with(self, home_loss):
+    def run_with(self, home_loss, unplugged=False):
         dev = Device("Posnet caja 1", "pos", "192.168.1.60")
         mon = Monitor(self.store, WIN)
         t0 = time.time() - 3600
@@ -92,6 +92,8 @@ class Incidents(unittest.TestCase):
             ok = i not in (2, 3, 4)
             checks.append(Check(now - 5, ok, 1.2 if ok else None, "ping OK" if ok else "no reply to ping"))
             m, rows = network(home_loss)
+            if unplugged:                               # the monitor's own cable out: nothing could be sent
+                m = Measurements([w("192.168.1.1", 0, 0)], None, [w(a, 0, 0) for a in ("1.1.1.1", "8.8.8.8", "9.9.9.9")], {})
             mon.step(m, rows, now=now, devices=[(dev, list(checks))])
         return self.store.incidents_between(0, 2e10, scope="device:Posnet caja 1")
 
@@ -105,6 +107,9 @@ class Incidents(unittest.TestCase):
 
     def test_not_blamed_on_the_device_when_your_network_fails(self):
         self.assertEqual(self.run_with(home_loss=40), [])
+
+    def test_not_blamed_on_the_device_when_the_monitor_cannot_measure(self):
+        self.assertEqual(self.run_with(home_loss=0, unplugged=True), [])
 
     def test_alert_says_it_is_the_device(self):
         incs = self.run_with(home_loss=0)

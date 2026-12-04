@@ -7,6 +7,7 @@ from isitmyisp.monitor import Monitor
 from isitmyisp.probes.icmp import WindowStats
 from isitmyisp.report import build_report, fmt_duration, isp_message
 from isitmyisp.store import Store
+from tests._web import HAVE_WEB
 
 FIXTURES = Path(__file__).parent / "fixtures"
 ANCHORS = ["1.1.1.1", "8.8.8.8", "9.9.9.9"]
@@ -186,3 +187,65 @@ class Report(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Unmeasured(unittest.TestCase):
+    """Time the monitor couldn't measure (no_data: the computer unplugged) is neither healthy nor a cut:
+    a day with a short disconnection stays green, and a day with nothing measured says so."""
+
+    def setUp(self):
+        from datetime import datetime, timedelta
+        self.tmp = tempfile.TemporaryDirectory()
+        self.store = Store(Path(self.tmp.name) / "u.db")
+        today = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+        self.day1 = (today - timedelta(days=3)).timestamp()     # 23 h fine, then an hour unplugged
+        self.day2 = (today - timedelta(days=2)).timestamp()     # unplugged all day
+        for k in range(48):
+            mid = self.day1 + 1800 * k + 900
+            self.store.add_window_verdict("no_data" if k >= 46 else "ok", 1800, ts=mid + 900)
+            self.store.add_window_verdict("no_data", 1800, ts=self.day2 + 1800 * k + 1800)
+        iid = self.store.open_incident("no_data", [], ts=self.day1 + 23 * 3600)
+        self.store.close_incident(iid, ts=self.day1 + 24 * 3600)
+
+    def tearDown(self):
+        self.store.close()
+        self.tmp.cleanup()
+
+    def test_availability_leaves_unmeasured_time_out(self):
+        from isitmyisp.report import availability
+        self.assertEqual(availability([(0, 3000, "ok"), (0, 600, "no_data"), (0, 60, "speedtest")]), 100)
+        self.assertEqual(availability([(0, 900, "ok"), (0, 100, "isp"), (0, 600, "no_data")]), 90)
+        self.assertIsNone(availability([(0, 600, "no_data")]))
+
+    def test_a_short_disconnection_keeps_the_day_green(self):
+        from isitmyisp.report import daily
+        d1, d2 = daily(self.store, self.day1, self.day2 + 86400)[:2]
+        self.assertEqual((d1.internet, d1.down, d1.culprit, d1.measured), (100, 0, None, 46 * 1800))
+        self.assertIsNone(d2.internet)                                   # nothing measured: no verdict
+
+    @unittest.skipUnless(HAVE_WEB, "web extra not installed")
+    def test_the_dashboard_squares(self):
+        from isitmyisp.webapp.views import month_view
+        groups = {x.start: x.group for x in month_view(self.store, self.day2 + 86400 + 3600)["days"]}
+        self.assertEqual((groups[self.day1], groups[self.day2]), ("good", "none"))
+
+    def test_an_unmeasured_stretch_is_not_a_cut(self):
+        end = self.day1 + 86400
+        doc = build_report(self.store, self.day1, end, lang="en", now=end)
+        self.assertIn("No incidents in this period", doc)
+        self.assertIn("100.0%", doc)
+
+    @unittest.skipUnless(HAVE_WEB, "web extra not installed")
+    def test_time_without_outages_ignores_it(self):
+        from isitmyisp.webapp.views import kpis
+        end = self.day1 + 86400
+        k = kpis(self.store, self.store.windows_between(end - 86400, end), [], end - 86400, end)
+        self.assertFalse(k["uptime"]["ongoing"])
+        self.assertLess(k["uptime"]["since"], self.day1 + 3600)           # since measuring began, not 23:00
+
+    @unittest.skipUnless(HAVE_WEB, "web extra not installed")
+    def test_the_last_24_hours_do_not_count_it(self):
+        from isitmyisp import settings as settings_mod
+        from isitmyisp.webapp import views
+        d = views.dashboard_data(self.store, settings_mod.load(self.store), now=self.day1 + 86400)
+        self.assertEqual((d.incidents_24h, d.day["n"]), (0, 0))
