@@ -3,6 +3,20 @@
 Versions follow [semantic versioning](https://semver.org). Each release has a Docker image
 (`21enzo03/isitmyisp:<version>` on Docker Hub, amd64 and arm64) and a git tag `v<version>`.
 
+## [0.8.1] - 2026-12-04
+
+### Fixed
+- **A short disconnection of the monitor no longer reads as a day without data.** While the monitor
+  can't measure at all (its own cable out, starting up), that time was counted as time without
+  internet: the day's square on the dashboard turned dark, the day's availability dropped, and
+  *Time without outages* started over. It is now left out of the measured time, like a speed test: a
+  day with 23 hours fine and 45 minutes unplugged is green at 100%. A day with nothing measured still
+  shows as no data. The report and the monthly email don't count it as an outage either.
+- **Devices aren't blamed while the monitor can't measure.** A device that didn't answer then was
+  marked down with "your network: OK", though nothing could answer.
+- **No late alert about the monitor's own disconnection.** That incident stays open for a few minutes
+  after the cable is back, and it could send an alert then.
+
 ## [0.8.0] - 2026-11-25
 
 ### Added
@@ -391,6 +405,7 @@ and to prove it.
 ### Install
 - One-line installer (`install.sh`) that shows every Docker command before running it, and a Raspberry Pi guide.
 
+[0.8.1]: https://github.com/21Enzo17/isitmyisp/releases/tag/v0.8.1
 [0.8.0]: https://github.com/21Enzo17/isitmyisp/releases/tag/v0.8.0
 [0.7.1]: https://github.com/21Enzo17/isitmyisp/releases/tag/v0.7.1
 [0.7.0]: https://github.com/21Enzo17/isitmyisp/releases/tag/v0.7.0
