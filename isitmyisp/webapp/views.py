@@ -10,13 +10,13 @@ from dataclasses import dataclass, field
 from .. import mos as mos_mod
 from ..api import is_stale
 from ..report import (
-    AVAILABLE,
     _anchor_series,
     _midnight,
     availability,
     daily,
     fmt_duration,
     fmt_pct,
+    is_cut,
 )
 from ..settings import Settings
 from ..store import Store
@@ -489,8 +489,8 @@ def kpis(store: Store, windows, series, start: float, now: float) -> dict:
                     "spark": charts.plot(hourly, now - 86400, now, unit="%", ymax=100, floor=10,
                                          ymin=max(0.0, 10 * (min((v for _, v in hourly), default=90) // 10) - 10))}
     # time without outages: since the last internet incident ended (or since measuring started)
-    # "only some destinations failed" isn't a cut: your internet worked
-    incs = [i for i in store.incidents_between(now - 400 * 86400, now) if i.code not in AVAILABLE]
+    # "only some destinations failed" isn't a cut (your internet worked), nor is time it couldn't measure
+    incs = [i for i in store.incidents_between(now - 400 * 86400, now) if is_cut(i.code)]
     ongoing = any(i.closed is None for i in incs)
     last_end = max((i.closed for i in incs if i.closed is not None), default=None)
     first = store.first_and_last_window()[0] or start
