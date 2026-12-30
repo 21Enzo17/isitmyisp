@@ -29,6 +29,7 @@ isitmyisp is meant to run on your network for months. By default it **never send
 | The internet destinations, from your browser | only when you press the button in [Check from this device](device-check.md) | cookie-less HTTPS requests from that PC or phone (not from the probe) | **off** |
 | Your router over SNMP | only if you connect it | reads of the WAN counters and CPU | **off** |
 | Telegram, your SMTP server or your webhook | only if you enable alerts | the alert text | **off** |
+| Your [central panel](hub.md) | only if you connect the monitor to one | every minute: verdict, incidents with their evidence, ISP and the day's figures; and, unless you untick it, the measurements with the names and addresses of your services, devices and tunnels | **no** |
 
 **Data use:** about 1.3 GB a month at the default settings.
 

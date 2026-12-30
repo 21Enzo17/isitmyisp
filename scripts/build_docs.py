@@ -34,7 +34,7 @@ REPO = "https://github.com/21Enzo17/isitmyisp"
 # (group, [slugs]); the first page of the first group is the docs home
 NAV = [
     ("start", ["index", "install", "raspberry-pi", "first-steps"]),
-    ("use", ["dashboard", "features", "doctor", "device-check", "alerts", "report"]),
+    ("use", ["dashboard", "features", "doctor", "device-check", "alerts", "hub", "report"]),
     ("inside", ["verdict", "privacy", "security"]),
     ("help", ["faq"]),
 ]

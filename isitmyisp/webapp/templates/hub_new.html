@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}{{ t.hub_add }}{% endblock %}
+{% block content %}
+<div class="topbar"><h1>{{ t.hub_add }}</h1><div class="right"><a class="btn" href="{{ url_for('dashboard') }}">{{ t.hub_back }}</a>{% include "_theme.html" %}</div></div>
+{% if error %}<div class="flash err">{{ error|errtext }}</div>{% endif %}
+<div class="card">
+  <p class="muted">{{ t.hub_empty_sub }}</p>
+  <form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="form-row">
+      <div><label for="hn">{{ t.hub_name }}</label><input type="text" id="hn" name="name" value="{{ name }}" required maxlength="60" autocomplete="off" autofocus></div>
+      <div><label for="hp">{{ t.hub_place }}</label><input type="text" id="hp" name="place" value="{{ place }}" maxlength="60" autocomplete="off" placeholder="{{ t.hub_place_ph }}"></div>
+    </div>
+    <div class="actions"><button class="btn primary" type="submit">{{ t.hub_add }}</button></div>
+  </form>
+</div>
+{% endblock %}

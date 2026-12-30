@@ -32,7 +32,7 @@ On the left is the verdict in one sentence ("Your ISP's network is failing", "Th
 
 - **Availability, 24 h:** how much of the measured time the connection worked. The arrow compares it with the 24 hours before.
 - **Without outages:** how long since the last problem with your connection. While one is going on, the card turns into **"Problem going on for"** and shows its duration in red. Underneath, a strip of the last 24 hours: green while fine, and the colour of whoever was at fault in each outage. Click it to see that day enlarged.
-- **Latency to the internet:** the median time the internet destinations take to answer. When it went down compared with the day before, the arrow is green.
+- **Median latency, 24 h:** how long the internet destinations normally took to answer over the day. Under it is the value **right now**, which can be very different during a problem. When it went down compared with the day before, the arrow is green.
 
 ## Last 24 hours
 
@@ -63,7 +63,7 @@ Every measured destination, with its current latency and a small chart of the la
 
 ## Latest events
 
-Recent incidents, newest first, with how long ago they started and how long they lasted ("2 h ago (5 min)"). When the same problem repeats close together it's folded into one line (for example "×4"). "See all" leads to **Incidents**, with each one's full evidence.
+Recent incidents, newest first, with how long ago they started and how long they lasted ("2 h ago (5 min)"). When the same problem repeats close together it's folded into one line (for example "×4"). "See all" leads to **Incidents**, with each one's full evidence. There you can filter by who was at fault: your ISP, your side or others.
 
 ## Where the problem is
 
@@ -75,6 +75,10 @@ Below the path:
 - **The active incident**, if there is one, with its evidence, **what the evidence rules out** (your LAN, ICMP noise, a single website being down and, if you connected the router over SNMP, a link full of your own traffic) and what it can't.
 - **The day's summary** and the buttons for the **report for your ISP** (HTML or PDF).
 - **Brief drops**: problems shorter than a minute, too short to become an incident.
+
+## Technical detail
+
+What you look at all the time is always in sight. At the end, **Path changes**, **Call quality**, **Your link** and **Availability · 30 days** come folded, with their main figure in the title (for example "Not fit for calls · MOS 2.2", in red when it's bad). Press one to open it, or **Open all** if you always want the full detail: the browser remembers.
 
 ## Your link, calls, services and tunnels
 

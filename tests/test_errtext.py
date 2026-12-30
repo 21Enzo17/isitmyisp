@@ -11,7 +11,8 @@ if HAVE_WEB:
 
 PKG = Path(__file__).resolve().parent.parent / "isitmyisp"
 # the modules whose errors reach a settings form or the alerts test button
-MODULES = ("settings", "config", "services", "devices", "hours", "alerts", "speedtest", "monthly", "snmp")
+MODULES = ("settings", "config", "services", "devices", "hours", "alerts", "speedtest", "monthly", "snmp",
+           "hubpush", "hub")
 
 
 def _sample(node: ast.expr) -> str | None:
@@ -27,7 +28,7 @@ def _sample(node: ast.expr) -> str | None:
 
 
 # read only by the CLI (loading isitmyisp.toml) or shown with the speed test result, not by a form
-NOT_FORMS = {"SpeedError"}
+NOT_FORMS = {"SpeedError", "ReportError", "DetailError"}       # the last two: answered to a monitor, not to a person
 CLI_ONLY = {"config file not found: X", "config files need Python 3.11+"}
 
 

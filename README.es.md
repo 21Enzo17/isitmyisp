@@ -108,7 +108,7 @@ isitmyisp está pensado para correr meses en tu red, y por defecto **nunca manda
 
 La versión 0.3 es la última publicada ([cambios](CHANGELOG.md)). Corre todos los días en las redes del autor, pero todavía no se probó en muchas otras: si el veredicto se equivoca con la tuya, una [issue](https://github.com/21Enzo17/isitmyisp/issues) con una captura del panel y la salida de `isitmyisp discover` ayuda mucho. Las capturas usan datos de ejemplo.
 
-Lo próximo, en las [issues](https://github.com/21Enzo17/isitmyisp/issues): cuánto le cuesta un corte a un comercio, alertas por WhatsApp, un panel central para varias sedes, distinguir un corte de luz de uno de internet, la calidad del Wi-Fi alrededor de la sonda, y qué equipos llenan el enlace.
+Lo próximo, en las [issues](https://github.com/21Enzo17/isitmyisp/issues): cuánto le cuesta un corte a un comercio, alertas por WhatsApp, distinguir un corte de luz de uno de internet, la calidad del Wi-Fi alrededor de la sonda, y qué equipos llenan el enlace.
 
 La línea de comandos, el desarrollo y los detalles técnicos están en el [README en inglés](README.md) y en la [documentación](https://isitmyisp.enzo-meneghini.com/docs/es/).
 

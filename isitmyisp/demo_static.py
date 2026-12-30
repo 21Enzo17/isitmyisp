@@ -7,6 +7,7 @@ rewritten to the static layout:
     /<lang>/<scenario>/                 dashboard
     /<lang>/<scenario>/incidents/ …     the other pages
     /<lang>/<scenario>/report/          the evidence report (HTML; no PDF on a static host)
+    /<lang>/hub/                        the central panel, and each of its businesses at sites/<n>/
     /static/…                           shared CSS, fonts, icons
 
 `_headers` gives every page the same strict CSP the app sends (the report keeps its inline styles,
@@ -22,6 +23,7 @@ import time
 from pathlib import Path
 
 from .demo import SCENARIOS, build
+from .demo_hub import HubDemo
 
 LANGS = ("es", "en")
 PAGES = [("", "/"), ("incidents/", "/incidents"), ("tunnels/", "/tunnels"), ("doctor/", "/doctor"), ("check/", "/check"), ("reports/", "/reports"),
@@ -42,6 +44,8 @@ ROUTES = {"/": "", "/incidents": "incidents/", "/tunnels": "tunnels/", "/doctor"
           "/settings": "settings/", "/settings/connection": "settings/connection/", "/settings/alerts": "settings/alerts/",
           "/settings/access": "settings/access/", "/report": "report/", "/report.pdf": "report/"}
 DEFAULT = ("es", "isp")
+HUB = "hub"             # not a scenario of one monitor: the panel several report to
+HUB_PAGES = [("", "/"), ("settings/", "/settings"), ("settings/alerts/", "/settings/alerts"), ("settings/access/", "/settings/access")]
 
 APP_CSP = ("default-src 'none'; style-src 'self'; img-src 'self' data:; font-src 'self'; manifest-src 'self'; "
            "form-action 'none'; frame-ancestors 'none'; base-uri 'none'")
@@ -73,6 +77,8 @@ def rewrite(html: str, lang: str, scenario: str, page: str, langs=LANGS) -> str:
             return f'{attr}="/static/favicon-32.png"'
         if re.fullmatch(r"/(es|en)/[a-z]+/.*", path):        # already static (the scenario switcher)
             return m.group(0)
+        if re.fullmatch(r"/sites/\d+", path):                 # a business on the central panel
+            return f'{attr}="{base}{path[1:]}/"'
         if path in ROUTES:
             return f'{attr}="{base}{ROUTES[path]}' + (f'#{frag}' if frag else "") + '"'
         return f'{attr}="{base}"'                             # anything else (POST targets): the dashboard
@@ -87,6 +93,21 @@ def export(out: Path, langs=LANGS, scenarios=SCENARIOS, hours: float = 24.0) -> 
         shutil.rmtree(out)
     shutil.copytree(Path(__file__).parent / "webapp" / "static", out / "static")
     written: list[str] = []
+    shown = [*scenarios, HUB]
+
+    def render(app, lang: str, scenario: str, pages: list[tuple[str, str]]) -> None:
+        app.config["DEMO_STATIC"] = {"scenario": scenario, "scenarios": shown}
+        client = app.test_client()
+        for page, url in pages:
+            resp = client.get(url + ("&" if "?" in url else "?") + f"lang={lang}")
+            if resp.status_code != 200:
+                raise RuntimeError(f"{lang}/{scenario}{url}: HTTP {resp.status_code}")
+            html = rewrite(resp.get_data(as_text=True), lang, scenario, page, langs)
+            target = out / lang / scenario / page / "index.html"
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(html, encoding="utf-8")
+            written.append(f"/{lang}/{scenario}/{page}")
+
     with tempfile.TemporaryDirectory(prefix="isitmyisp-static-") as tmp:
         for scenario in scenarios:
             for lang in langs:
@@ -95,18 +116,15 @@ def export(out: Path, langs=LANGS, scenarios=SCENARIOS, hours: float = 24.0) -> 
                 sim = build(work / "demo.db", hours=hours, scenario=scenario, lang=lang, speed=True)
                 app = create_app(sim.store, data_dir=work, default_lang=lang, demo=True)
                 sim.store.set_settings({"tv_token": "demo"}, bump=False)     # a fixed link for the TV pages
-                app.config["DEMO_STATIC"] = {"scenario": scenario, "scenarios": list(scenarios)}
-                client = app.test_client()
-                for page, url in PAGES + who_pages(sim.store):
-                    resp = client.get(url + ("&" if "?" in url else "?") + f"lang={lang}")
-                    if resp.status_code != 200:
-                        raise RuntimeError(f"{lang}/{scenario}{url}: HTTP {resp.status_code}")
-                    html = rewrite(resp.get_data(as_text=True), lang, scenario, page, langs)
-                    target = out / lang / scenario / page / "index.html"
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    target.write_text(html, encoding="utf-8")
-                    written.append(f"/{lang}/{scenario}/{page}")
+                render(app, lang, scenario, PAGES + who_pages(sim.store))
                 sim.store.close()
+        for lang in langs:
+            work = Path(tmp) / f"{lang}-{HUB}"
+            work.mkdir()
+            panel = HubDemo(work, lang=lang, hours=hours, detail=False)
+            app = create_app(panel.store, data_dir=work, default_lang=lang, demo=True, hub=True)
+            render(app, lang, HUB, HUB_PAGES + [(f"sites/{s.id}/", f"/sites/{s.id}") for s in panel.sites.all()])
+            panel.close()
     lang, scenario = DEFAULT
     (out / "index.html").write_text(
         f'<!doctype html><meta charset="utf-8"><title>isitmyisp demo</title>'

@@ -31,7 +31,9 @@ from .. import settings as settings_mod
 from ..report import R as REPORT_STRINGS, build_report
 from ..store import Store
 from ..timeutil import parse_when
+from .. import hubdetail, hubpush
 from . import auth, charts, views
+from . import hub as hub_pages
 from ..api import metrics_text, status_json
 from .strings import S
 
@@ -45,6 +47,8 @@ class _Request(Flask.request_class):
 
     @property
     def max_content_length(self) -> int | None:
+        if self.endpoint == "hub_detail":
+            return hubdetail.MAX_BODY + (1 << 16)
         if self.endpoint == "device_check_up":
             # with some slack: under waitress (wsgi.input_terminated) a body exactly at the limit is refused
             return DEVICE_MAX_BYTES + (1 << 16)
@@ -73,7 +77,8 @@ SETTINGS_TABS = ("monitoring", "connection", "alerts", "access")
 CARD_TAB = {"general": "monitoring", "services": "monitoring", "devices": "monitoring", "tunnels": "monitoring",
             "plan": "connection", "isp": "connection", "speed": "connection", "link": "connection",
             "alerts": "alerts", "hours": "alerts", "monthly": "alerts",
-            "access": "access", "users": "access", "password": "access", "tv": "access", "token": "access"}
+            "access": "access", "users": "access", "password": "access", "tv": "access", "token": "access",
+            "hub": "access"}
 ENDPOINT_CARD = {"settings_general": "general", "tunnel_add": "tunnels", "tunnel_delete": "tunnels",
                  "service_add": "services", "service_delete": "services", "service_presets": "services",
                  "device_add": "devices", "device_delete": "devices", "settings_plan": "plan",
@@ -82,22 +87,27 @@ ENDPOINT_CARD = {"settings_general": "general", "tunnel_add": "tunnels", "tunnel
                  "settings_hours": "hours", "settings_monthly": "monthly", "settings_access": "access",
                  "users_invite": "users", "users_update": "users", "settings_password": "password",
                  "settings_tv_pair": "tv", "settings_tv_unpair": "tv", "settings_tv": "tv",
-                 "settings_metrics_token": "token", "settings_speed_push": "speed"}
+                 "settings_metrics_token": "token", "settings_speed_push": "speed", "settings_hub": "hub"}
 
 
 def create_app(store: Store, *, data_dir: Path | None = None, toml_path: str | None = None,
                bind: str = "127.0.0.1:8080", secure_cookies: bool = False, default_lang: str = "en",
-               demo: bool = False) -> Flask:
-    """`demo` (only from `isitmyisp demo`, never from data in the database): no login, everything
+               demo: bool = False, hub: bool = False, site_view: bool = False) -> Flask:
+    """`hub` (only from `isitmyisp hub`): the central panel other monitors report to (webapp/hub.py).
+
+    `site_view` (only from the central panel): one site's own dashboard, inside it. `store` stands for
+    the database of the site being looked at; the panel has already decided who may look.
+
+    `demo` (only from `isitmyisp demo`, never from data in the database): no login, everything
     read-only, every POST refused, and a banner on every page."""
     app = Flask(__name__)
     host = bind.rpartition(":")[0] or "127.0.0.1"
     app.config.update(
-        SECRET_KEY=settings_mod.secret_key(store),
+        SECRET_KEY=secrets.token_hex(32) if site_view else settings_mod.secret_key(store),   # a view keeps no session
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
         SESSION_COOKIE_SECURE=secure_cookies,
-        SESSION_COOKIE_NAME="isitmyisp_session",
+        SESSION_COOKIE_NAME="isitmyisp_view" if site_view else "isitmyisp_session",
         REMEMBER_COOKIE_HTTPONLY=True,
         REMEMBER_COOKIE_SECURE=secure_cookies,
         PERMANENT_SESSION_LIFETIME=timedelta(days=14),
@@ -105,6 +115,7 @@ def create_app(store: Store, *, data_dir: Path | None = None, toml_path: str | N
         MAX_CONTENT_LENGTH=64 * 1024,
         BIND=bind,
         DEMO=demo,
+        HUB=hub,
         LOOPBACK=auth.is_loopback(host),
     )
     app.request_class = _Request
@@ -126,9 +137,13 @@ def create_app(store: Store, *, data_dir: Path | None = None, toml_path: str | N
     @app.before_request
     def gate():
         g.settings = current_settings()
+        g.view = None
+        if site_view:
+            hub_pages.view_gate()
+            return None
         lang = request.args.get("lang") or request.cookies.get("isitmyisp_lang")
         g.lang = lang if lang in S else g.settings.lang
-        g.t = S[g.lang]
+        g.t = hub_pages.STRINGS[g.lang] if hub else S[g.lang]
         g.readonly = False
         g.user = None
         if request.method == "POST":  # defence in depth on top of the CSRF token
@@ -136,6 +151,10 @@ def create_app(store: Store, *, data_dir: Path | None = None, toml_path: str | N
             if origin and origin != "null" and urlparse(origin).netloc != request.host:
                 abort(403)
         endpoint = request.endpoint or ""
+        if hub:
+            decided = app.config["HUB_GATE"]()
+            if decided is not False:
+                return decided
         if endpoint in PUBLIC_ENDPOINTS:
             return None
         if app.config["DEMO"]:
@@ -289,7 +308,15 @@ def create_app(store: Store, *, data_dir: Path | None = None, toml_path: str | N
     @app.template_filter("ev")
     def _ev_filter(line):
         from ..report import localize_evidence
-        return localize_evidence(str(line), g.get("lang", "en"))
+        from ..texts import said_there
+        lang = g.get("lang", "en")
+        line = localize_evidence(str(line), lang)
+        return said_there(line, lang) if hub or site_view else line
+
+    @app.template_filter("tel")
+    def _tel_filter(phone):
+        """A phone as a tel: link wants it: digits, and the + in front."""
+        return "".join(c for c in str(phone) if c.isdigit() or c == "+")
 
     @app.template_filter("linktext")
     def _linktext_filter(link):
@@ -336,7 +363,7 @@ def create_app(store: Store, *, data_dir: Path | None = None, toml_path: str | N
     def inject():
         return {"t": g.get("t", S["en"]), "lang": g.get("lang", "en"), "user": g.get("user"),
                 "readonly": g.get("readonly", False), "version": __version__, "demo": app.config["DEMO"],
-                "demo_static": app.config.get("DEMO_STATIC"),
+                "demo_static": app.config.get("DEMO_STATIC"), "hub": hub, "view": g.get("view"),
                 "auth_mode": g.settings.auth_mode if g.get("settings") else "local", "css_v": css_v, "js_v": js_v,
                 "check_v": check_v,
                 "theme": request.cookies.get("theme") if request.cookies.get("theme") in ("light", "dark") else None,
@@ -366,14 +393,18 @@ def create_app(store: Store, *, data_dir: Path | None = None, toml_path: str | N
             resp.delete_cookie("theme")
         return resp
 
-    FOLDS = ("routes",)
+    FOLDS = ("routes", "calls", "link", "month")
 
     @app.get("/fold")
     def fold():
         """A dashboard card kept open or folded, remembered in a cookie (no JavaScript)."""
         card, to = request.args.get("card"), request.args.get("to")
         resp = redirect(safe_next(request.args.get("next")) or url_for("dashboard"))
-        if card in FOLDS and to in ("open", "closed"):
+        if card == "all" and to in ("open", "closed"):       # everything as asked, whatever was chosen card by card
+            for c in FOLDS:
+                resp.delete_cookie(f"fold_{c}")
+            resp.set_cookie("fold_all", to, max_age=365 * 86400, samesite="Lax", httponly=True)
+        elif card in FOLDS and to in ("open", "closed"):
             resp.set_cookie(f"fold_{card}", to, max_age=365 * 86400, samesite="Lax", httponly=True)
         return resp
 
@@ -381,6 +412,8 @@ def create_app(store: Store, *, data_dir: Path | None = None, toml_path: str | N
 
     @app.get("/")
     def dashboard():
+        if hub:
+            return app.config["HUB_PAGE"]()
         return render_template("dashboard.html", active="dashboard",
                                d=views.dashboard_data(store, g.settings, lang=g.lang),
                                wizard_pending=not g.readonly and not store.get_setting("wizard_done"))
@@ -395,13 +428,18 @@ def create_app(store: Store, *, data_dir: Path | None = None, toml_path: str | N
         demo = app.config.get("DEMO_STATIC")
         frm, to = (None, None) if demo else (views.parse_when(request.args.get("from")), views.parse_when(request.args.get("to")))
         cv = views.chart_view(store, g.settings, request.args.get("span", "24h"), k,
-                              spans=(["6h", "24h"] if request.args.get("who") else ["1h", "6h", "24h"]) if demo else None,
+                              spans=(["6h", "24h"] if request.args.get("who") else ["1h", "6h", "24h"]) if demo
+                              else hub_pages.VIEW_SPANS if site_view else None,
                               who=request.args.get("who") or None, frm=frm, to=to, lang=g.lang)
         return render_template("chart.html", active="dashboard", cv=cv)
 
     @app.get("/incidents")
     def incidents():
-        return render_template("incidents.html", active="incidents", rows=views.incident_rows(store, g.t, lang=g.get("lang", "en")))
+        rows, who = views.incident_rows(store, g.t, lang=g.get("lang", "en")), request.args.get("who", "")
+        count = {k: sum(r.who == k for r in rows) for k in ("isp", "you", "other")}
+        who = who if who in count else ""
+        return render_template("incidents.html", active="incidents", who=who, count=count, total=len(rows),
+                               rows=[r for r in rows if not who or r.who == who])
 
     @app.get("/tunnels")
     def tunnels():
@@ -503,6 +541,9 @@ def create_app(store: Store, *, data_dir: Path | None = None, toml_path: str | N
             end += 86400                        # "until the 7th" includes the 7th
         if start >= now:
             return g.t["report_future"]
+        if site_view:                          # the panel has no older measurements: don't report on their absence
+            start = max(start, now - hubdetail.SAMPLE_DAYS * 86400)
+            end = max(start, end)
         return start, min(end, now)
 
     @app.get("/report")
@@ -550,6 +591,10 @@ def create_app(store: Store, *, data_dir: Path | None = None, toml_path: str | N
         from .. import alerts as alerts_mod, tvpair
         focus = ENDPOINT_CARD.get(request.endpoint) if request.method == "POST" else None
         tab = tab or CARD_TAB.get(focus or "", "monitoring")
+        if hub and tab not in hub_pages.TABS:
+            if tab != "monitoring":
+                abort(404)
+            tab = hub_pages.TABS[0]            # /settings, with nothing after it
         ctx: dict = {}
         if tab == "monitoring":
             snap = store.network_at(time.time()) or {}
@@ -571,9 +616,10 @@ def create_app(store: Store, *, data_dir: Path | None = None, toml_path: str | N
                        invites=store.pending_invites() if is_admin else [],
                        tv_screens=tvpair.listing(store), tv_short=request.host_url.rstrip("/") + "/tv",
                        tv_url=(url_for("tv", token=store.get_setting("tv_token"), _external=True)
-                               if is_admin and store.get_setting("tv_token") else None))
+                               if is_admin and store.get_setting("tv_token") else None),
+                       hub_cfg=hubpush.load(store), hub_last=store.get_setting(hubpush.LAST))
         return _kept(render_template("settings.html", active="settings", s=g.settings, error=error, tab=tab,
-                                     tabs=SETTINGS_TABS, focus=focus, **ctx), status), status
+                                     tabs=hub_pages.TABS if hub else SETTINGS_TABS, focus=focus, **ctx), status), status
 
     def _kept(html: str, status: int) -> str:
         """A form sent back with an error shows what was typed, not the saved values."""
@@ -1055,6 +1101,27 @@ def create_app(store: Store, *, data_dir: Path | None = None, toml_path: str | N
         flash(g.t["rotated"])
         return redirect(_settings_url())
 
+    @app.post("/settings/hub")
+    def settings_hub():
+        """Connect this monitor to a central panel (or leave it): it reports there once on the spot."""
+        _guard_write()
+        if request.form.get("action") == "off":
+            hubpush.save(store, None)
+            flash(g.t["hub_left"])
+            return redirect(_settings_url())
+        current, code = hubpush.load(store), request.form.get("code", "").strip()
+        try:                                   # connected already and no new code: only the option changes
+            cfg = current if current["token"] and not code else hubpush.parse_code(code)
+        except hubpush.HubError as exc:
+            return _settings_page(str(exc), 400)
+        cfg = {**cfg, "detail": request.form.get("detail") == "1"}
+        hubpush.save(store, cfg)
+        error = hubpush.report(store, cfg)
+        if error:                              # kept: the monitor goes on trying
+            return _settings_page(error, 400)
+        flash(g.t["hub_joined"].format(site=(store.get_setting(hubpush.LAST) or {}).get("site") or "?"))
+        return redirect(_settings_url())
+
     # ---------------------------------------------------------------- first-run wizard
 
     WIZARD = ("plan", "hours", "services", "alerts", "speed", "done")
@@ -1183,7 +1250,7 @@ def create_app(store: Store, *, data_dir: Path | None = None, toml_path: str | N
                     session.clear()
                     session.permanent = True
                     login_user(auth.User(str(uid), f["username"].strip()))
-                    return redirect(url_for("welcome", step="plan"))
+                    return redirect(url_for("dashboard") if hub else url_for("welcome", step="plan"))
         return render_template("setup.html", error=error, token=request.args.get("token", "")), (400 if error else 200)
 
     # ---------------------------------------------------------------- machine endpoints
@@ -1222,6 +1289,11 @@ def create_app(store: Store, *, data_dir: Path | None = None, toml_path: str | N
         store.add_speedtest(res)
         return {"ok": True, "format": fmt, "name": server["name"], "down_mbps": server["down_mbps"],
                 "up_mbps": server["up_mbps"], "ping_ms": server["rtt_ms"], "where": server["where"]}, 201
+
+    if hub:
+        hub_pages.register(app, store, csrf, limiter)
+        view = create_app(hub_pages.site_store, demo=demo, secure_cookies=secure_cookies, site_view=True)
+        hub_pages.register_view(app, view)
 
     @app.get("/favicon.ico")
     def favicon():

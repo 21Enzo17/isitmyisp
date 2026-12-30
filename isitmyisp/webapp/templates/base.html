@@ -47,17 +47,21 @@
 <a class="skip" href="#main">{{ t.skip_to_content }}</a>
 <div class="shell">
   <aside class="sidebar">
-    <a class="brand" href="{{ url_for('dashboard') }}"><svg class="mark" aria-hidden="true"><use href="#i-mark"/></svg><span>isitmyisp</span></a>
+    <a class="brand" href="{{ url_for('home' if view else 'dashboard') }}"><svg class="mark" aria-hidden="true"><use href="#i-mark"/></svg><span>isitmyisp</span></a>
     <nav class="nav" aria-label="{{ t.nav_label }}">
-      {% for key, endpoint, icon in [('dashboard', 'dashboard', 'panel'), ('incidents', 'incidents', 'incidents'),
-                                    ('tunnels', 'tunnels', 'tunnels'), ('reports', 'reports', 'reports'), ('doctor', 'doctor', 'check'),
-                                    ('settings', 'settings_page', 'settings')] %}
+      {% set monitor_nav = [('dashboard', 'dashboard', 'panel'), ('incidents', 'incidents', 'incidents'),
+                            ('tunnels', 'tunnels', 'tunnels'), ('reports', 'reports', 'reports'), ('doctor', 'doctor', 'check'),
+                            ('settings', 'settings_page', 'settings')] %}
+      {% set hub_nav = [('sites', 'dashboard', 'globe'), ('settings', 'settings_page', 'settings')] %}
+      {% if view %}<a href="{{ url_for('home') }}"><svg class="ico flip" aria-hidden="true"><use href="#i-arrow"/></svg>{{ t.hub_back }}</a>
+      <a class="nav-site" href="{{ url_for('site') }}">{{ view.site.name }}{% if view.site.place %}<small>{{ view.site.place }}</small>{% endif %}</a>{% endif %}
+      {% for key, endpoint, icon in (hub_nav if hub else monitor_nav) if not view or key in view_nav %}
       <a href="{{ url_for(endpoint) }}"{% if active == key or (key == 'doctor' and active == 'device') %} class="active" aria-current="page"{% endif %}>
         <svg class="ico" aria-hidden="true"><use href="#i-{{ icon }}"/></svg>{{ t.nav[key] }}</a>
       {% endfor %}
     </nav>
     <div class="side-end">
-      {% if live %}<p class="sys{{ ' stale' if live.stale }}" title="{{ t.sys_updated }} {{ live.ts|dt }}">
+      {% if live and not (view and gone) %}<p class="sys{{ ' stale' if live.stale }}" title="{{ t.sys_updated }} {{ live.ts|dt }}">
         <span class="live{{ ' stale' if live.stale }}" aria-hidden="true"></span>{{ t.sys_stale if live.stale else t.sys_ok }}
         <span class="sys-when">{% if live.stale %}{{ live.ts|since }}{% else %}· {{ (live.ts|dt)[11:] }}{% endif %}</span></p>{% endif %}
       {# account, language and version: a <details>, so it opens with no JavaScript #}
@@ -87,8 +91,11 @@
   <main class="main" id="main">
     {% if demo %}<div class="demo-banner" role="note"><svg class="ico" aria-hidden="true"><use href="#i-info"/></svg><div><p><b>{{ t.demo_title }}</b> {{ t.demo_text }}</p>
       {% if demo_static %}<nav class="demo-switch" aria-label="{{ t.demo_scenarios }}"><span>{{ t.demo_scenarios }}:</span>
-        {% for key in demo_static.scenarios %}<a href="/{{ lang }}/{{ key }}/"{% if key == demo_static.scenario %} aria-current="page"{% endif %}>{{ t.demo_sc[key] }}</a>{% endfor %}<a href="/{{ lang }}/{{ demo_static.scenario }}/tv/">{{ t.demo_tv }}</a><a class="demo-docs" href="/docs/{{ lang }}/">{{ t.demo_docs }}</a></nav>{% endif %}</div></div>{% endif %}
+        {% for key in demo_static.scenarios %}<a href="/{{ lang }}/{{ key }}/"{% if key == demo_static.scenario %} aria-current="page"{% endif %}>{{ t.demo_sc[key] }}</a>{% endfor %}{% if not hub %}<a href="/{{ lang }}/{{ demo_static.scenario }}/tv/">{{ t.demo_tv }}</a>{% endif %}<a class="demo-docs" href="/docs/{{ lang }}/">{{ t.demo_docs }}</a></nav>{% endif %}</div></div>{% endif %}
     {% with messages = get_flashed_messages() %}{% for m in messages %}<div class="flash ok" role="status">{{ m }}</div>{% endfor %}{% endwith %}
+    {% if view %}<div class="view-head"><p><b>{{ view.site.label }}</b>
+      {% if gone %}<span>{{ t.view_until.format(when=view.site.last_seen|when) }}</span>{% endif %}</p>
+      <a class="btn quiet" href="{{ url_for('site') }}">{{ t.view_site }}</a></div>{% endif %}
     {% block content %}{% endblock %}
   </main>
 </div>

@@ -77,6 +77,39 @@ class DemoWeb(unittest.TestCase):
         for path in ("/settings/general", "/speedtest/run", "/settings/isp/asn", "/logout", "/setup"):
             self.assertEqual(self.demo.post(path, data={"confirm": "1"}).status_code, 403, path)
 
+    def test_detail_is_folded_with_its_figure_in_sight(self):
+        html = self.demo.get("/?lang=es").get_data(as_text=True)
+        self.assertIn('id="calls" aria-labelledby', html)            # folded…
+        self.assertRegex(html, r'class="fold-fact bad">[^<]*MOS ')   # …but it says how it is
+        self.assertRegex(html, r"ahora \d+ ms")                      # the 24 h median next to right now
+        self.assertIn("Abrir todo", html)
+        self.demo.get("/fold?card=all&to=open")
+        html = self.demo.get("/?lang=es").get_data(as_text=True)
+        for card in ("calls", "link", "month"):
+            self.assertIn(f'id="{card}" open', html)
+        self.demo.get("/fold?card=link&to=closed")                   # one card's own choice wins
+        self.assertIn('id="link" aria-labelledby', self.demo.get("/?lang=es").get_data(as_text=True))
+        self.demo.get("/fold?card=all&to=closed")
+        self.assertIn('id="calls" aria-labelledby', self.demo.get("/?lang=es").get_data(as_text=True))
+
+    def test_incidents_by_who_was_at_fault(self):
+        html = self.demo.get("/incidents?lang=en&who=isp").get_data(as_text=True)
+        self.assertIn('aria-current="true">Your ISP', html)
+        self.assertNotIn("Problem on your side", html)
+        self.assertIn("Problem on your side", self.demo.get("/incidents?lang=en&who=you").get_data(as_text=True))
+        self.assertIn("More evidence", html)
+
+    def test_evidence_is_said_in_spanish(self):
+        from isitmyisp.report import localize_evidence
+        for en, es in (("11 drops inside the tunnel since the stretch started, 1 too short to count as an outage",
+                        "11 cortes dentro del túnel desde que empezó, 1 demasiado cortos para contar como caída"),
+                       ("they repeat every 2 h (within 10%)", "se repiten cada 2 h (con 10% de margen)"),
+                       ("198.51.100.20 (outside the tunnel): clean during 10 of them", "198.51.100.20 (por fuera del túnel): sin pérdida en 10 de ellos"),
+                       ("192.168.1.60 (ping): no reply to ping (3/3 checks failed)", "192.168.1.60 (ping): no responde ping (3/3 chequeos fallidos)"),
+                       ("your network: OK at the same time (your router answered)", "tu red: bien al mismo tiempo (tu router respondió)")):
+            self.assertEqual(localize_evidence(en, "es"), es)
+            self.assertEqual(localize_evidence(en, "en"), en)
+
     def test_the_database_flag_never_turns_off_login(self):
         # the demo database carries _demo, but only create_app(demo=True) skips authentication
         r = self.normal.get("/")
@@ -86,6 +119,32 @@ class DemoWeb(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(HAVE_WEB, "web extra not installed")
+class DemoHub(unittest.TestCase):
+    def test_invented_businesses_read_only(self):
+        from isitmyisp.demo_hub import HubDemo
+        from isitmyisp.webapp import create_app
+        with tempfile.TemporaryDirectory() as d:
+            panel = HubDemo(Path(d), lang="es", hours=2)
+            app = create_app(panel.store, data_dir=Path(d), demo=True, hub=True, default_lang="es")
+            app.config["WTF_CSRF_ENABLED"] = False
+            client = app.test_client()
+            html = client.get("/").get_data(as_text=True)
+            self.assertIn("Datos de demostración.", html)
+            self.assertIn("4 de 8 empresas con fallas", html)
+            order = [html.index(x) for x in ("<b>No reporta<", "<b>Problema en la red del ISP<", "<b>Funcionando por el enlace", "<b>Sin conectar", "<b>Bien</b>")]
+            self.assertEqual(order, sorted(order))
+            self.assertNotIn("Agregar empresa", html)
+            for path in ("/sites/new", "/sites/1", "/api/hub/report", "/settings/language"):
+                self.assertEqual(client.post(path, data={"action": "delete"}).status_code, 403, path)
+            self.assertEqual(client.get("/sites/new").status_code, 403)
+            before = {s.id: s.last_seen for s in panel.sites.all()}
+            panel.step(time.time() + 30)
+            moved = [s.id for s in panel.sites.all() if s.last_seen != before[s.id]]
+            self.assertEqual(len(moved), 5)                 # the quiet two and the one never connected stay put
+            panel.close()
 
 
 @unittest.skipUnless(HAVE_WEB, "web extra not installed")
@@ -108,7 +167,7 @@ class StaticSite(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             site = Path(d) / "site"
             pages = export(site, langs=("es",), scenarios=("isp", "healthy"), hours=1)
-            self.assertEqual(len(pages), 144)    # (11 + 2 TV + 29 chart zooms + 6 destinations × 5 zooms) × 2 scenarios
+            self.assertEqual(len(pages), 144 + 12)    # (11 + 2 TV + 29 chart zooms + 6 destinations × 5 zooms) × 2 scenarios + the panel and its 8 businesses
             for f in site.rglob("*.html"):
                 for url in re.findall(r'(?:href|src|action)="(/[^"#?]*)', f.read_text()):
                     if url.startswith("/docs/"):          # the docs are built by scripts/build_docs.py (tests/test_docs.py)
@@ -127,3 +186,8 @@ class StaticSite(unittest.TestCase):
             self.assertIn('href="/docs/es/"', page)                    # the demo leads to the docs
             self.assertNotIn('http-equiv="refresh"', page)
             self.assertNotIn("report.pdf", page)
+            hub = (site / "es" / "hub" / "index.html").read_text()
+            self.assertIn('href="/es/hub/sites/1/"', hub)
+            self.assertIn('href="/es/hub/"', page)
+            self.assertNotIn('http-equiv="refresh"', hub)
+            self.assertNotRegex(page + hub, r'<a href="/es/[a-z]+/"[^>]*></a>')      # every situation has a name

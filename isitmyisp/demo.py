@@ -81,8 +81,9 @@ class State:
 
 
 class Simulator:
-    def __init__(self, store: Store, lang: str = "en", seed: int = 7):
+    def __init__(self, store: Store, lang: str = "en", seed: int = 7, calm: bool = False):
         self.store = store
+        self.calm = calm             # nothing happens but the scenario: no incidents before it, a steady tunnel
         self.rng = random.Random(seed)
         self.tunnel = Tunnel("branch-office", "198.51.100.20", "10.10.0.1", "ipsec-l2tp")
         self.services = [Service(*s) for s in SERVICES.get(lang, SERVICES["en"])]
@@ -195,6 +196,8 @@ class Simulator:
                        path_drop=0.40 <= f < 0.42, backup=0.47 <= f < 0.55,
                        slow_path=end - SLOW_PATH[0] <= now < end - SLOW_PATH[1],
                        tunnel_slow=now >= end - TUNNEL_SLOW)
+            if self.calm:
+                st = State()
             if i >= total - tail:
                 st = self.scenario_state(scenario, now)
             self.step(now, st)
@@ -203,7 +206,7 @@ class Simulator:
     def scenario_state(self, scenario: str, now: float) -> State:
         """What keeps happening live in each scenario (the tunnel keeps its rekey drops)."""
         minute = (now / 60) % 120
-        base = State(rekey_drop=minute < 2.5, tunnel_slow=True)   # the tunnel's longer path is still there
+        base = State(rekey_drop=minute < 2.5 and not self.calm, tunnel_slow=not self.calm)   # the tunnel's longer path is still there
         if scenario == "isp":
             base.isp_bad = True
         elif scenario == "wifi":

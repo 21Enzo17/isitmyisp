@@ -3,6 +3,39 @@
 Versions follow [semantic versioning](https://semver.org). Each release has a Docker image
 (`21enzo03/isitmyisp:<version>` on Docker Hub, amd64 and arm64) and a git tag `v<version>`.
 
+## [Unreleased]
+
+### Added
+- **Central panel** (`isitmyisp hub`, #12): every site you look after on one screen, the ones that need
+  you first. Each monitor reports to it every minute, and at once when an incident opens or closes; the
+  connection goes out from the site, with a key of its own that you can replace or cancel. The panel
+  alerts with the site's name, and when a site stops reporting: on its return the message says what the
+  monitor measured meanwhile, or that its machine restarted (a power cut). Sites that switch off at night
+  are left alone while closed, and if every site goes quiet at once it's one alert about the panel's own
+  connection. Connect a monitor in *Settings > Access > Central panel*; off by default. To see it without
+  setting anything up: `isitmyisp demo --hub`, also in the public demo.
+  The panel sorts sites into not reporting, internet failing and to check, with filters and a search; keeps a
+  contact and notes for each one (the alerts carry the name and phone); lets you mark a problem as *I'm on it*;
+  and says so when no alert is set up.
+- **Each site's full dashboard, inside the central panel**: chart, destinations, services, devices, tunnels,
+  calls, incidents and the report for the ISP, as they look at the site, read-only. The monitor sends its
+  measurements compressed and catches up by itself after a cut; the panel keeps 7 days. No password ever
+  goes along. Untick it on the monitor to send only the summary: the panel deletes what it had.
+- **Filter incidents by who was at fault**: your ISP, your side or others.
+
+### Changed
+- **The dashboard is shorter.** Path changes, call quality, your link and the 30-day availability come folded,
+  with their main figure in the title. *Open all* keeps everything open, and the browser remembers.
+- The latency figure says it's the 24-hour median, and shows the value right now next to it.
+- Incidents show the first line of evidence; the rest opens underneath.
+- Spanish: evidence that was still in English is translated, and *Avisos* and *Ajustes* are now *Alertas* and
+  *Configuración* everywhere.
+
+### Fixed
+- **Alerts say when a problem comes and goes.** The message for an intermittent incident was meant to
+  say so, with the number of drops when it closed, and never did.
+- The public demo's link to the network loop had no text.
+
 ## [0.8.1] - 2026-12-04
 
 ### Fixed
