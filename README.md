@@ -116,6 +116,7 @@ isitmyisp status -s 30      # measure 30 s and get a verdict
 isitmyisp doctor            # network check-up: CGNAT, DNS, MTU, loops and more
 isitmyisp mtr 8.8.8.8       # mtr with real loss vs ICMP noise
 isitmyisp monitor           # measure continuously, with the web UI on 127.0.0.1:8080
+isitmyisp hub               # central panel: several sites' monitors report to it
 isitmyisp report --since 7d # self-contained HTML evidence report (--pdf for PDF)
 ```
 
@@ -136,7 +137,7 @@ $ isitmyisp discover
 
 Version 0.3 is the latest published release ([changelog](CHANGELOG.md)). It runs every day on the author's networks but hasn't been tested on many others yet: if the verdict is wrong for yours, an [issue](https://github.com/21Enzo17/isitmyisp/issues) with a dashboard screenshot and the output of `isitmyisp discover` helps a lot. Screenshots use synthetic data.
 
-Next, in the [issues](https://github.com/21Enzo17/isitmyisp/issues): the cost of downtime for a business, WhatsApp alerts, a hub for several sites, telling a power cut from an internet outage, Wi-Fi quality around the probe, and which devices are filling the link.
+Next, in the [issues](https://github.com/21Enzo17/isitmyisp/issues): the cost of downtime for a business, WhatsApp alerts, telling a power cut from an internet outage, Wi-Fi quality around the probe, and which devices are filling the link.
 
 ## Development
 

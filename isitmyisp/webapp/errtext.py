@@ -84,6 +84,8 @@ _ES: list[tuple[str, str | Callable[..., str]]] = [
     (r"(.*): TCP target must look like host:port .*",
      "{0}: el destino TCP tiene que ser servidor:puerto (por ejemplo erp.ejemplo.com:443)."),
     (r"at most (.+?) services", "Como máximo {0} servicios."),
+    (r"the phone can only have digits, spaces and \+ \( \) - \. /", "El teléfono solo puede tener números, espacios y + ( ) - . /"),
+    (r"the contact can have up to 60 letters and the notes up to 600", "El contacto puede tener hasta 60 letras y las notas hasta 600."),
     # devices
     (r"device name is required \(max 40 characters\)", "Ponele un nombre al dispositivo (hasta 40 caracteres)."),
     (rf"duplicate device name {Q}", "Ya hay un dispositivo que se llama «{0}»."),
@@ -154,6 +156,20 @@ _ES: list[tuple[str, str | Callable[..., str]]] = [
     (r"set up the email server first .*", "Primero configurá el servidor de email (Configuración, Alertas, Email)."),
     (r"no recipients: add them here or in the alert email settings",
      "No hay destinatarios: agregalos acá o en el email de las alertas."),
+    # central panel: a monitor connecting to it, and its own forms
+    (r"that's not a connection code: copy it whole from the panel",
+     "Ese no es un código de conexión: copialo entero desde el panel."),
+    (r"the panel's address must start with https:// .*",
+     "La dirección del panel tiene que empezar con https:// (con http solo funciona dentro de tu red o tu VPN)."),
+    (r"the panel doesn't accept this key: copy a new code from it",
+     "El panel no acepta esta clave: copiá un código nuevo desde ahí."),
+    (r"the panel answered (.+)", "El panel respondió {0}."),
+    (r"panel unreachable: (.+)", "No se pudo llegar al panel ({0})."),
+    (r"that address answers, but it isn't an isitmyisp panel",
+     "Esa dirección responde, pero no es un panel de isitmyisp."),
+    (r"the business needs a name, of up to 60 letters", "La empresa necesita un nombre, de hasta 60 letras."),
+    (r"there is already a site with that name", "Ya hay una con ese nombre y esa sede."),
+    (r"at most (.+?) sites", "Como máximo {0} empresas."),
 ]
 
 _COMPILED = {"es": [(re.compile(p + r"\Z", re.DOTALL), text) for p, text in _ES]}

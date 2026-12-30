@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 VERDICT = {
     "en": {"ok": "Healthy", "local": "Problem on your side", "access": "ISP access network problem",
            "isp": "ISP backbone / upstream problem", "remote": "Only some destinations affected",
@@ -13,6 +15,8 @@ VERDICT = {
            "saturation": "Link full: your own traffic", "failover": "Running on the backup link",
            "loop": "Loop or broadcast storm on your network",
            "speedtest": "Speed test running",
+           "silent": "Not reporting: no internet, no power or the monitor is off",
+           "hub_offline": "No site is reporting: check this panel's own connection",
            "route_slower": "Your ISP changed the path: slower now",
            "public_ip": "Your static IP is not the one in use",
            "unstable_rekey": "Unstable tunnel: its configuration, drops on a timer (lifetimes/rekey)",
@@ -29,6 +33,8 @@ VERDICT = {
            "device_down": "El dispositivo no responde (tu red anda bien)",
            "saturation": "Enlace lleno: tu propio tráfico", "failover": "Funcionando por el enlace de respaldo",
            "loop": "Loop o tormenta de broadcast en tu red",
+           "silent": "No reporta: sin internet, sin luz o con el monitor apagado",
+           "hub_offline": "Ninguna empresa reporta: revisá la conexión de este panel",
            "speedtest": "Midiendo la velocidad",
            "route_slower": "Tu proveedor cambió el camino: ahora es más lento",
            "public_ip": "Tu IP fija no es la que se está usando",
@@ -37,6 +43,23 @@ VERDICT = {
            "unstable_path_local": "Túnel inestable: tu conexión",
            "unstable_path_remote": "Túnel inestable: el sitio remoto o el camino",
            "unstable_unknown": "Túnel inestable: indeterminado"},
+}
+
+# The same, said on the central panel to whoever looks after somebody else's network: "your side" is theirs.
+VERDICT_THERE = {
+    "en": {"local": "Problem on their network", "path_local": "Tunnel down: their connection",
+           "service_down": "Service unreachable (their internet is fine)",
+           "device_down": "Device not answering (their network is fine)",
+           "saturation": "Link full: their own traffic", "loop": "Loop or broadcast storm on their network",
+           "route_slower": "Their ISP changed the path: slower now", "public_ip": "Their static IP is not the one in use",
+           "unstable_path_local": "Unstable tunnel: their connection"},
+    "es": {"local": "Problema en la red de ellos", "path_local": "Túnel caído: la conexión de ellos",
+           "service_down": "Servicio inaccesible (el internet de ellos anda bien)",
+           "device_down": "El dispositivo no responde (la red de ellos anda bien)",
+           "saturation": "Enlace lleno: el tráfico de ellos", "loop": "Loop o tormenta de broadcast en la red de ellos",
+           "route_slower": "El proveedor cambió el camino: ahora es más lento",
+           "public_ip": "La IP fija que tienen no es la que se está usando",
+           "unstable_path_local": "Túnel inestable: la conexión de ellos"},
 }
 
 # What an ISP-side verdict rules out / can't rule out (stored per incident by classifier.assess)
@@ -75,6 +98,8 @@ ADVICE = {
         "path_local": "Your own connection is losing packets: fix that first (see the internet verdict).",
         "path_remote": "Your internet is fine but the far site's connection, or the path to it, is losing packets: check the far site's link or ISP.",
         "unknown": "The far end doesn't answer ping outside the tunnel, so the cause can't be separated. Allow ICMP on its public IP to get a verdict.",
+        "silent": "Call them. If they have power and internet, it's the monitor: check that it's on and its cable is plugged in. If they have power but no internet, claim to the ISP; the monitor there keeps recording and will say what it was when it's back.",
+        "hub_offline": "When every site goes quiet at once, the usual cause is on this end: this panel's internet, its domain, its certificate or its reverse proxy.",
         "device_down": "Your network and your internet work: it's the device. Check that it's on, its cable or its Wi-Fi, and restart it; if it keeps dropping, call its technician.",
         "service_down": "Your internet works: the problem is that service (its servers or its own provider). Check its status page or contact it; there is nothing to fix on your network.",
         "failover": "Your router moved the traffic to the backup link: the office still has internet, but your main ISP is down or failing. File a complaint with your main ISP; the report shows since when. Watch the backup's data plan if it has one.",
@@ -99,6 +124,8 @@ ADVICE = {
         "path_local": "Tu propia conexión está perdiendo paquetes: resolvé eso primero (mirá el veredicto de internet).",
         "path_remote": "Tu internet anda bien, pero la conexión del otro sitio (o el camino hacia él) pierde paquetes: revisá el enlace o el ISP del otro sitio.",
         "unknown": "El otro extremo no responde ping por fuera del túnel, así que no se puede separar la causa. Permití ICMP en su IP pública para tener un veredicto.",
+        "silent": "Llamalos. Si tienen luz e internet, es el monitor: que se fijen que esté prendido y con el cable enchufado. Si tienen luz pero no internet, reclamale al proveedor; el monitor sigue midiendo ahí y al volver va a decir qué fue.",
+        "hub_offline": "Cuando todas dejan de reportar a la vez, la causa casi siempre está de este lado: el internet de este panel, su dominio, su certificado o el proxy inverso.",
         "device_down": "Tu red y tu internet andan: es el aparato. Fijate que esté prendido, su cable o su Wi-Fi, y reinicialo; si se sigue cayendo, llamá a su técnico.",
         "service_down": "Tu internet anda: el problema es ese servicio (sus servidores o su proveedor). Mirá su página de estado o contactalo; no hay nada que arreglar en tu red.",
         "failover": "Tu router pasó el tráfico al enlace de respaldo: la oficina sigue con internet, pero tu ISP principal está caído o fallando. Reclamale a tu ISP principal; el informe muestra desde cuándo. Si el respaldo tiene tope de datos, cuidalo.",
@@ -115,6 +142,63 @@ ADVICE = {
 }
 
 # `isitmyisp doctor`: the name of each check, its scope, and per case one sentence + what to do ("" = nothing)
+# On the central panel: what is known, for a technician who will decide. No orders, and nobody's "your side".
+ADVICE_THERE = {
+    "en": {
+        "local": "It's inside their network: Wi-Fi, cabling, a switch or the router. Their ISP was answering.",
+        "access": "It's in their ISP's access network (fiber, ONT, local node), right after their router.",
+        "isp": "It's inside their ISP's network: several independent destinations fail at once and their router answers.",
+        "remote": "Their internet works. Only some destinations fail.",
+        "dns": "Their internet works, but the DNS servers they use don't answer or fail.",
+        "stale": "The monitor is on and reports, but it isn't measuring.",
+        "path_local": "Their own connection is losing packets, and the tunnel goes with it.",
+        "path_remote": "Their internet is fine. The far site's connection, or the path to it, is losing packets.",
+        "config": "The path to the far site is clean, so it's the tunnel itself: DPD, IKE/IPsec lifetimes and rekey, NAT-T, MTU/MSS.",
+        "silent": "No internet, no power, or the monitor is off: from here they look the same. If it has power it keeps recording, and it will say what it was when it's back.",
+        "device_down": "Their network and their internet work, and this device doesn't answer.",
+        "service_down": "Their internet works, and this service doesn't answer.",
+        "failover": "They have internet through the backup link. The main ISP is down or failing since the time shown.",
+        "saturation": "Their own traffic fills the link (downloads, backups, video). The ISP isn't at fault.",
+        "loop": "Frames are going round in a circle on their network: usually a cable closing a loop between switches, or a switch without STP. The ISP isn't at fault.",
+        "public_ip": "They are going out with a public IP that isn't the static one set there. Whatever relies on it (VPN, remote access, allowlists) stops working. A backup link also causes this.",
+        "route_slower": "Their ISP moved the traffic to another path, and it's slower or loses packets since then. Nothing changed on their side.",
+        "unstable_path_local": "The drops match packet loss on their own connection: the tunnel isn't the cause.",
+        "unstable_path_remote": "Their internet is fine. At each drop, the path to the far site loses packets too.",
+    },
+    "es": {
+        "local": "Está dentro de la red de la empresa: Wi-Fi, cableado, un switch o el router. El proveedor respondía.",
+        "access": "Está en la red de acceso del proveedor (fibra, ONT, nodo de la zona), justo después del router.",
+        "isp": "Está dentro de la red del proveedor: fallan varios destinos independientes a la vez y el router de la empresa responde.",
+        "remote": "La empresa tiene internet. Solo fallan algunos destinos.",
+        "dns": "La empresa tiene internet, pero los servidores DNS que usa no responden o fallan.",
+        "stale": "El monitor está prendido y reporta, pero no está midiendo.",
+        "path_local": "La conexión de la empresa pierde paquetes, y el túnel se cae con ella.",
+        "path_remote": "La empresa tiene internet. Pierde paquetes la conexión del otro sitio, o el camino hasta ahí.",
+        "config": "El camino al otro sitio está limpio, así que es el túnel: DPD, lifetimes y rekey de IKE/IPsec, NAT-T, MTU/MSS.",
+        "silent": "Sin internet, sin luz o con el monitor apagado: desde acá se ven igual. Si tiene luz sigue midiendo, y al volver va a decir qué fue.",
+        "device_down": "La red y el internet de la empresa andan, y este dispositivo no responde.",
+        "service_down": "La empresa tiene internet, y este servicio no responde.",
+        "failover": "La empresa tiene internet por el enlace de respaldo. El proveedor principal está caído o fallando desde la hora indicada.",
+        "saturation": "El tráfico de la empresa llena el enlace (descargas, backups, video). No es culpa del proveedor.",
+        "loop": "Hay tramas dando vueltas en la red de la empresa: casi siempre un cable que cierra un loop entre switches, o un switch sin STP. No es culpa del proveedor.",
+        "public_ip": "La empresa sale con una IP pública que no es la fija configurada ahí. Lo que depende de esa IP (VPN, acceso remoto, listas blancas) deja de andar. También pasa cuando está en el enlace de respaldo.",
+        "route_slower": "El proveedor movió el tráfico a otro camino, y desde entonces es más lento o pierde paquetes. En la empresa no cambió nada.",
+        "unstable_path_local": "Los cortes coinciden con pérdida en la conexión de la empresa: el túnel no es la causa.",
+        "unstable_path_remote": "La empresa tiene internet. En cada corte también pierde paquetes el camino hasta el otro sitio.",
+    },
+}
+
+_THERE = {"en": [(r"\btowards you\b", "towards them"), (r"\byour\b", "their"), (r"\bYour\b", "Their")],
+          "es": [(r"\bfrente a vos\b", "frente a la empresa"), (r"\bde tu lado\b", "del lado de la empresa"), (r"\btu\b", "su"), (r"\bTu\b", "Su")]}
+
+
+def said_there(line: str, lang: str) -> str:
+    """A line written for the owner ("your router"), for whoever looks after that network ("their router")."""
+    for pattern, new in _THERE.get(lang, []):
+        line = re.sub(pattern, new, line)
+    return line
+
+
 DOCTOR_NAME = {
     "en": {"cgnat": "CGNAT", "double_nat": "Double NAT", "ipv6": "IPv6", "dns": "DNS speed",
            "dns_trap": "DNS interception", "mtu": "Packet size (MTU)", "router_uptime": "Router restarts",

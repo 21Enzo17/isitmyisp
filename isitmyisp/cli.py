@@ -343,7 +343,7 @@ def cmd_mtr(args, t) -> int:
     return _mtr(args.target, args.cycles, t, args)
 
 
-def _start_web(store: Store, args, t):
+def _start_web(store: Store, args, t, hub: bool = False):
     try:
         from .webapp import WebServer, create_app, setup_token_if_needed
     except ImportError:
@@ -351,7 +351,7 @@ def _start_web(store: Store, args, t):
         return None
     app = create_app(store, data_dir=data_dir(), toml_path=args.config, bind=args.web,
                      secure_cookies=os.environ.get("ISITMYISP_SECURE_COOKIES") == "1",
-                     default_lang=_lang_code(args, t))
+                     default_lang=_lang_code(args, t), hub=hub)
     server = WebServer(app, args.web).start()
     print(f"🌐 http://{args.web}")
     token = setup_token_if_needed(store, args.config, data_dir())
@@ -387,6 +387,8 @@ def cmd_monitor(args, t) -> int:
     alerter = Alerter(store, lambda: _settings(args, store).lang)
     from .monthly import Reporter
     monthly = Reporter(store, lambda: _settings(args, store).lang)   # off unless enabled in Settings
+    from .hubpush import Pusher
+    pusher = Pusher(store, lambda: _settings(args, store)).start()   # off unless connected to a central panel in Settings
     server = _start_web(store, args, t) if args.web and args.web != "off" else None
     if cfg.tunnels_from_file:
         print(f"⚙️  {cfg.tunnels_from_file}: {len(cfg.tunnels)} tunnel(s)")
@@ -492,6 +494,7 @@ def cmd_monitor(args, t) -> int:
     except KeyboardInterrupt:
         pass
     finally:
+        pusher.stop()
         if watcher:
             watcher.stop()
         if server:
@@ -553,18 +556,27 @@ def cmd_demo(args, t) -> int:
     lang = _lang_code(args, t)
     work = Path(tempfile.mkdtemp(prefix="isitmyisp-demo-"))
     print(t["demo_building"])
-    sim = build(work / "demo.db", scenario=args.scenario, lang=lang, speed=True)
+    if args.hub:
+        from .demo_hub import HubDemo
+        panel = HubDemo(work, lang=lang)
+        store, step, close = panel.store, panel.step, panel.close
+    else:
+        sim = build(work / "demo.db", scenario=args.scenario, lang=lang, speed=True)
+        store, close = sim.store, sim.store.close
+
+        def step(now: float) -> None:
+            sim.step(now, sim.scenario_state(args.scenario, now))
     stop = threading.Event()
 
     def feed():  # one synthetic window every 30 s, so the demo never goes stale
         while not stop.wait(WIN):
-            now = time.time()
-            sim.step(now, sim.scenario_state(args.scenario, now))
-    threading.Thread(target=feed, daemon=True, name="demo-feed").start()
-    server = WebServer(create_app(sim.store, data_dir=work, bind=args.bind, default_lang=lang, demo=True),
+            step(time.time())
+    feeder = threading.Thread(target=feed, daemon=True, name="demo-feed")
+    feeder.start()
+    server = WebServer(create_app(store, data_dir=work, bind=args.bind, default_lang=lang, demo=True, hub=args.hub),
                        args.bind).start()
     host, _, _ = args.bind.rpartition(":")
-    print(t["demo_ready"].format(url=f"http://{host or '127.0.0.1'}:{server.port}", scenario=args.scenario))
+    print(t["demo_ready"].format(url=f"http://{host or '127.0.0.1'}:{server.port}", scenario="hub" if args.hub else args.scenario))
     print(t["stop_hint"])
     try:
         while True:
@@ -574,7 +586,8 @@ def cmd_demo(args, t) -> int:
     finally:
         stop.set()
         server.stop()
-        sim.store.close()
+        feeder.join(5)
+        close()
         shutil.rmtree(work, ignore_errors=True)
     return 0
 
@@ -592,6 +605,29 @@ def cmd_web(args, t) -> int:
     except KeyboardInterrupt:
         pass
     finally:
+        server.stop()
+        store.close()
+    return 0
+
+
+def cmd_hub(args, t) -> int:
+    """The central panel: other monitors report here. It measures nothing itself, so its data is a file apart."""
+    from .hub import Loop, Sites
+    store = Store(args.db or data_dir() / "hub.db")
+    args.web = args.bind
+    server = _start_web(store, args, t, hub=True)
+    if server is None:
+        store.close()
+        return 2
+    loop = Loop(Sites(store), lambda: _settings(args, store).lang).start()
+    print(f"💾 {store.path}  {t['stop_hint']}")
+    try:
+        while True:
+            time.sleep(3600)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        loop.stop()
         server.stop()
         store.close()
     return 0
@@ -694,6 +730,10 @@ def build_parser() -> argparse.ArgumentParser:
     web.add_argument("--bind", default="127.0.0.1:8080")
     web.add_argument("--db", help="SQLite path (default: ~/.local/share/isitmyisp/data.db)")
 
+    hub = sub.add_parser("hub", help="serve the central panel other monitors report to (it measures nothing itself)")
+    hub.add_argument("--bind", default="127.0.0.1:8080")
+    hub.add_argument("--db", help="SQLite path (default: ~/.local/share/isitmyisp/hub.db)")
+
     adm = sub.add_parser("admin", help="console recovery: auth mode, setup token, users")
     adm.add_argument("action", choices=["auth-mode", "setup-token", "create-user", "reset-password"])
     adm.add_argument("value", nargs="?", default="", help="mode (local/proxy/none) or username")
@@ -704,6 +744,7 @@ def build_parser() -> argparse.ArgumentParser:
     demo = sub.add_parser("demo", help="the full web UI on synthetic data, live and read-only (no network, no root)")
     demo.add_argument("--scenario", choices=["healthy", "isp", "failover", "wifi", "loop"], default="healthy",
                       help="what the network is doing right now in the demo")
+    demo.add_argument("--hub", action="store_true", help="the central panel, with several invented businesses reporting to it")
     demo.add_argument("--bind", default="127.0.0.1:8090", help="where to serve it (default 127.0.0.1:8090)")
     demo.add_argument("--static", metavar="DIR", help="write the demo as a static site into DIR (every page, "
                       "scenario and language) instead of serving it")
@@ -714,7 +755,7 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     t = pick(args.lang)
     handlers = {"discover": cmd_discover, "doctor": cmd_doctor, "status": cmd_status, "mtr": cmd_mtr,
-                "monitor": cmd_monitor, "report": cmd_report, "web": cmd_web, "admin": cmd_admin,
+                "monitor": cmd_monitor, "report": cmd_report, "web": cmd_web, "hub": cmd_hub, "admin": cmd_admin,
                 "update-asn": cmd_update_asn, "demo": cmd_demo}
     return handlers[args.cmd](args, t)
 

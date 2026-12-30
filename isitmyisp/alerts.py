@@ -21,9 +21,9 @@ from email.message import EmailMessage
 from urllib.parse import urlparse
 
 from . import __version__
-from .report import UNMEASURED
+from .report import UNMEASURED, localize_evidence
 from .store import Incident, Store
-from .texts import ADVICE, VERDICT
+from .texts import ADVICE, ADVICE_THERE, VERDICT, VERDICT_THERE, said_there
 
 DEFAULTS = {
     "min_minutes": 2,
@@ -41,13 +41,15 @@ T = {
     "en": {"opened": "🔴 {what}", "closed": "✅ Resolved: {what}", "test": "isitmyisp test alert",
            "test_body": "If you can read this, alerts work.", "scope_tunnel": "Tunnel {name}",
            "scope_service": "Service {name}", "scope_device": "Device {name}", "scope_internet": "Internet", "scope_failover": "Internet link", "scope_public_ip": "Public IP", "since": "Since", "lasted": "Lasted", "intermittent": "It comes and goes: the connection keeps dropping and coming back", "drops": "{n} drops",
-           "evidence": "Evidence", "path": "Path", "todo": "What to do", "open_dash": "Dashboard",
+           "during": "What it was, by the site's own record: {what}", "during_reboot": "The monitor's machine restarted meanwhile: most likely a power cut there",
+           "evidence": "Evidence", "path": "Path", "todo": "What to do", "known": "What is known", "contact": "Contact", "open_dash": "Dashboard",
            "digest": "🌅 While closed: {n} {problems}", "digest_problems": ("problem", "problems"), "days": ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"),
            "digest_intro": "Alerts were held while the business was closed. All of these are resolved:"},
     "es": {"opened": "🔴 {what}", "closed": "✅ Resuelto: {what}", "test": "isitmyisp: alerta de prueba",
            "test_body": "Si leés esto, las alertas funcionan.", "scope_tunnel": "Túnel {name}",
            "scope_service": "Servicio {name}", "scope_device": "Dispositivo {name}", "scope_internet": "Internet", "scope_failover": "Enlace a internet", "scope_public_ip": "IP pública", "since": "Desde", "lasted": "Duró", "intermittent": "Intermitente: la conexión se corta y vuelve una y otra vez", "drops": "{n} cortes",
-           "evidence": "Evidencia", "path": "Camino", "todo": "Qué hacer", "open_dash": "Panel",
+           "during": "Qué fue, según lo que midió el monitor de ahí: {what}", "during_reboot": "El equipo del monitor se reinició en el medio: lo más probable es que haya sido un corte de luz",
+           "evidence": "Evidencia", "path": "Camino", "todo": "Qué hacer", "known": "Qué se sabe", "contact": "Contacto", "open_dash": "Panel",
            "digest": "🌅 Con el local cerrado: {n} {problems}", "digest_problems": ("problema", "problemas"), "days": ("lun", "mar", "mié", "jue", "vie", "sáb", "dom"),
            "digest_intro": "Las alertas se retuvieron mientras el local estaba cerrado. Ya se resolvieron todos:"},
 }
@@ -68,6 +70,10 @@ def load(store: Store) -> dict:
         else:
             out[k] = v
     return out
+
+
+def any_channel(cfg: dict) -> bool:
+    return any(cfg[c].get("enabled") for c in ("telegram", "email", "webhook"))
 
 
 def masked(cfg: dict) -> dict:
@@ -150,8 +156,15 @@ def _fmt_duration(seconds: float) -> str:
     return fmt_duration(seconds)
 
 
-def _what(inc: Incident, lang: str) -> str:
-    t, verdict = T[lang], VERDICT[lang]
+def _what(inc: Incident, lang: str, there: bool = False) -> str:
+    """`there`: the reader isn't at that site, so "your side" would be wrong (central panel)."""
+    t, verdict = T[lang], {**VERDICT[lang], **(VERDICT_THERE[lang] if there else {})}
+    if inc.scope == "hub":                               # the central panel's own connection (hub.py)
+        return verdict[inc.code]
+    if inc.scope.startswith("site:"):                    # site:<id>:<scope there>
+        inner = dataclasses.replace(inc, scope=inc.scope.split(":", 2)[2])
+        what = verdict[inc.code] if inner.scope == "silent" else _what(inner, lang, there=True)
+        return f"{(inc.details or {}).get('site') or '?'} · {what}"
     if inc.scope.startswith("tunnel:"):
         where = t["scope_tunnel"].format(name=inc.scope.split(":", 1)[1])
     elif inc.scope.startswith("device:"):
@@ -162,7 +175,7 @@ def _what(inc: Incident, lang: str) -> str:
         where = t[f"scope_{inc.scope}"]
     elif inc.scope.startswith(("route:", "unstable:")):   # route:internet, route:tunnel:<n>, unstable:tunnel:<n>
         inner = dataclasses.replace(inc, scope=inc.scope.split(":", 1)[1])
-        return f"{_what(inner, lang).split(' · ')[0]} · {verdict.get(inc.code, inc.code)}"
+        return f"{_what(inner, lang, there).split(' · ')[0]} · {verdict.get(inc.code, inc.code)}"
     else:
         where = t["scope_internet"]
     return f"{where} · {verdict.get(inc.code, inc.code)}"
@@ -187,7 +200,8 @@ def describe(inc: Incident, kind: str, lang: str, public_url: str = "", now: flo
              drops: int = 0, path: list[str] | None = None) -> tuple[str, str]:
     """(title, body) in plain language: what happened, where, evidence, what the paths say, what to do."""
     now = now or time.time()
-    t, advice = T[lang], ADVICE[lang]
+    there = inc.scope.startswith("site:")                 # on the central panel: facts for a technician
+    t, advice = T[lang], {**ADVICE[lang], **(ADVICE_THERE[lang] if there else {})}
     what = _what(inc, lang)
     title = t["opened" if kind == "opened" else "closed"].format(what=what)
     lines = []
@@ -197,14 +211,21 @@ def describe(inc: Incident, kind: str, lang: str, public_url: str = "", now: flo
         if (inc.details or {}).get("intermittent"):
             lines.append(t["intermittent"])
         if inc.evidence:
-            lines.append(f"{t['evidence']}: " + "; ".join(inc.evidence[:3]))
+            said = [localize_evidence(e, lang) for e in inc.evidence[:3]]
+            lines.append(f"{t['evidence']}: " + "; ".join(said_there(e, lang) if there else e for e in said))
         for line in path or []:
             lines.append(f"{t['path']}: {line}")
         if inc.code in advice:
-            lines.append(f"{t['todo']}: {advice[inc.code]}")
+            lines.append(f"{t['known' if there else 'todo']}: {advice[inc.code]}")
+        if (inc.details or {}).get("contact"):
+            lines.append(f"{t['contact']}: {inc.details['contact']}")
     else:
         lines.append(f"{t['lasted']}: {_fmt_duration(inc.duration(now))} ({when})"
                      + (f", {t['drops'].format(n=drops)}" if drops else ""))
+        during = (inc.details or {}).get("during")       # a site that had stopped reporting to the panel
+        if during:
+            lines.append(t["during_reboot"] if during == "reboot"
+                         else t["during"].format(what={**VERDICT[lang], **VERDICT_THERE[lang]}.get(during, during)))
     if public_url:
         lines.append(f"{t['open_dash']}: {public_url}/")
     return title, "\n".join(lines)
@@ -322,6 +343,10 @@ class Alerter:
         finally:
             self._busy.release()
 
+    def held(self, inc: Incident, now: float) -> bool:
+        """Not to be alerted yet (the central panel holds what happens at a site while it's closed)."""
+        return False
+
     def _run(self, cfg: dict, now: float) -> None:
         lang = self.lang_getter()
         from . import hours as hours_mod
@@ -337,7 +362,7 @@ class Alerter:
         opened, closed = self.store.incidents_to_alert()
         for inc in opened:
             # the monitor couldn't measure (its own cable out): nothing to tell, and it'd arrive late anyway
-            if inc.code in UNMEASURED or now - inc.opened < cfg["min_minutes"] * 60:
+            if inc.code in UNMEASURED or now - inc.opened < cfg["min_minutes"] * 60 or self.held(inc, now):
                 continue
             self._send(cfg, inc, "opened", lang, now)
         for inc in closed:

@@ -13,11 +13,11 @@
   {% if folded %}</details>{% else %}</div>{% endif %}
 {% endmacro %}
 {% block content %}
-<div class="topbar"><h1>{{ t.settings_title }}</h1><div class="right">{% if not readonly %}<a class="btn" href="{{ url_for('welcome', step='plan') }}">{{ t.wiz_open }}</a>{% endif %}{% include "_theme.html" %}</div></div>
+<div class="topbar"><h1>{{ t.settings_title }}</h1><div class="right">{% if not readonly and not hub %}<a class="btn" href="{{ url_for('welcome', step='plan') }}">{{ t.wiz_open }}</a>{% endif %}{% include "_theme.html" %}</div></div>
 <nav class="tabs" aria-label="{{ t.settings_tabs_label }}">{% for tb in tabs %}<a href="{{ url_for('settings_page', tab=tb) if tb != 'monitoring' else url_for('settings_page') }}"{% if tb == tab %} aria-current="page"{% endif %}>{{ t.settings_tabs[tb] }}</a>{% endfor %}</nav>
 <p class="muted tab-sub">{{ t.settings_tabs_sub[tab] }}</p>
 {% if error %}<div class="flash err">{{ error|errtext }}</div>{% endif %}
-{% if readonly %}<div class="flash err">{{ t.readonly }}</div>{% endif %}
+{% if readonly %}<div class="flash info">{{ t.readonly }}</div>{% endif %}
 <div class="stack">
 {% if tab == 'monitoring' %}
   {% call card('general', t.general) %}
@@ -265,7 +265,7 @@
     <form method="post" action="{{ url_for('settings_alerts') }}">{{ csrf() }}
       <div class="form-row">
         <div><label for="amin">{{ t.alerts_min }}</label><input type="number" id="amin" name="min_minutes" min="0" max="240" value="{{ alerts.min_minutes }}" {{ 'disabled' if readonly }}></div>
-        <div><label for="aurl">{{ t.alerts_url }}</label><input type="text" id="aurl" name="public_url" value="{{ alerts.public_url }}" placeholder="http://192.168.1.10:8080" {{ 'disabled' if readonly }}></div>
+        <div><label for="aurl">{{ t.hub_url if hub else t.alerts_url }}</label><input type="text" id="aurl" name="public_url" value="{{ alerts.public_url }}" placeholder="{{ 'https://panel.example.com' if hub else 'http://192.168.1.10:8080' }}" {{ 'disabled' if readonly }}></div>
       </div>
       <label class="check"><input type="checkbox" name="notify_close" value="1" {{ 'checked' if alerts.notify_close }} {{ 'disabled' if readonly }}> {{ t.alerts_close }}</label>
 
@@ -301,6 +301,15 @@
     </form>
   {% endcall %}
 
+  {% if hub %}
+  {% call card('lang', t.hub_lang_title, t.hub_lang_sub) %}
+    <form method="post" action="{{ url_for('hub_language') }}">{{ csrf() }}
+      <label for="hl">{{ t.language }}</label><select id="hl" name="lang" {{ 'disabled' if readonly }}>
+        <option value="es" {{ 'selected' if s.lang == 'es' }}>Español</option><option value="en" {{ 'selected' if s.lang == 'en' }}>English</option></select>
+      {% if not readonly %}<div class="actions"><button class="btn primary" type="submit">{{ t.save }}</button></div>{% endif %}
+    </form>
+  {% endcall %}
+  {% else %}
   {% call card('hours', t.hours_title, t.hours_sub, folded=not hours.enabled, state=t.fold_off) %}
     <form method="post" action="{{ url_for('settings_hours') }}">{{ csrf() }}
       <label class="check"><input type="checkbox" name="hours_enabled" value="1" {{ 'checked' if hours.enabled }} {{ 'disabled' if readonly }}> {{ t.hours_enabled }}</label>
@@ -330,6 +339,7 @@
         <button class="btn" type="submit" name="action" value="send" {{ 'disabled' if not m.email_ready }}>{{ t.monthly_send_now.format(month=m.month) }}</button></div>{% endif %}
     </form>
   {% endcall %}
+  {% endif %}
 
 {% else %}
   {% call card('access', t.security) %}
@@ -376,7 +386,7 @@
     </form>
   {% endcall %}
 
-  {% call card('tv', t.tv_title, t.tv_sub, folded=not tv_screens and not tv_url, state=t.tv_none) %}
+  {% if not hub %}{% call card('tv', t.tv_title, t.tv_sub, folded=not tv_screens and not tv_url, state=t.tv_none) %}
     <p>{{ t.tv_pair_how }} <span class="mono">{{ tv_short }}</span></p>
     {% if not readonly %}
     <form method="post" action="{{ url_for('settings_tv_pair') }}">{{ csrf() }}
@@ -404,7 +414,7 @@
         {% if tv_url %}<button class="btn danger" name="action" value="revoke">{{ t.tv_revoke }}</button>{% endif %}
       </form>
     </details>
-  {% endcall %}
+  {% endcall %}{% endif %}
   {% endif %}
 
   {% if user and user.source == 'local' %}
@@ -420,7 +430,25 @@
   {% endcall %}
   {% endif %}
 
-  {% if metrics_token %}
+  {% if not hub %}
+  {% call card('hub', t.hub_title, t.hub_sub, folded=not hub_cfg.token, state=t.fold_off) %}
+    {% if hub_cfg.token %}
+      {% if hub_last and hub_last.error %}<div class="flash err">{{ t.hub_failing.format(url=hub_cfg.url) }} {{ hub_last.error|errtext }}{% if hub_last.ok %} {{ t.hub_last_ok.format(when=hub_last.ok|at) }}{% endif %}</div>
+      {% elif hub_last %}<p><span class="dot ok" aria-hidden="true"></span> {{ t.hub_ok.format(url=hub_cfg.url, site=hub_last.site, when=hub_last.ok|at) }}</p>
+      {% else %}<p class="muted">{{ t.hub_first.format(url=hub_cfg.url) }}</p>{% endif %}
+    {% endif %}
+    {% if not readonly %}
+    <form method="post" action="{{ url_for('settings_hub') }}">{{ csrf() }}
+      <label for="hc">{{ t.hub_code }}</label><input type="text" id="hc" name="code" autocomplete="off" spellcheck="false" placeholder="{{ t.secret_set if hub_cfg.token else 'https://…#…' }}">
+      <label class="check"><input type="checkbox" name="detail" value="1"{% if hub_cfg.detail %} checked{% endif %}> {{ t.hub_detail }}</label>
+      <p class="muted small">{{ t.hub_what }}</p><p class="muted small">{{ t.hub_detail_sub }}</p>
+      <div class="actions"><button class="btn primary" type="submit" name="action" value="join">{{ t.save if hub_cfg.token else t.hub_join }}</button>
+        {% if hub_cfg.token %}<button class="btn danger" type="submit" name="action" value="off">{{ t.hub_leave }}</button>{% endif %}</div>
+    </form>{% endif %}
+  {% endcall %}
+  {% endif %}
+
+  {% if metrics_token and not hub %}
   {% call card('token', t.metrics, folded=True) %}
     <p class="muted">{{ t.metrics_hint }}</p>
     <div class="token mono">{{ metrics_token }}</div>

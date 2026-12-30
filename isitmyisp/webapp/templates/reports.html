@@ -5,7 +5,7 @@
 <p class="muted">{{ t.reports_sub }}</p>
 {% if error %}<div class="flash err">{{ error }}</div>{% endif %}
 <div class="grid cols-3">
-  {% for span, label in ([('24h', t.r24)] if demo_static else [('24h', t.r24), ('7d', t.r7), ('30d', t.r30)]) %}
+  {% for span, label in ([('24h', t.r24)] if demo_static else [('24h', t.r24), ('7d', t.r7), ('30d', t.r30)][:2 if view else 3]) %}
   <div class="card"><h3>{{ label }}</h3>
     <div class="actions"><a class="btn primary" href="{{ url_for('report', since=span) }}">{{ t.html }}</a>
       {% if not demo_static and pdf_ok %}<a class="btn" href="{{ url_for('report_pdf', since=span) }}">{{ t.pdf }}</a>{% endif %}</div></div>

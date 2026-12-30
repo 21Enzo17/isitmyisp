@@ -32,7 +32,7 @@ A la izquierda está el veredicto en una frase ("Falla la red de tu ISP", "Inter
 
 - **Disponibilidad, 24 h:** qué parte del tiempo medido la conexión anduvo bien. La flecha compara con las 24 horas anteriores.
 - **Sin cortes:** cuánto pasó desde el último problema en tu conexión. Si hay uno en curso, la tarjeta pasa a **"Con problemas hace"** y muestra su duración en rojo. Debajo, una franja de las últimas 24 horas: verde mientras anduvo bien y del color del responsable en cada corte. Tocala para ver ese día en grande.
-- **Latencia a internet:** la mediana de lo que tardan los destinos de internet en responder. Si bajó respecto del día anterior, la flecha es verde.
+- **Latencia mediana, 24 h:** lo que tardaron normalmente los destinos de internet en responder durante el día. Debajo está el valor de **ahora**, que durante una falla puede ser muy distinto. Si bajó respecto del día anterior, la flecha es verde.
 
 ## Últimas 24 horas
 
@@ -63,7 +63,7 @@ Cada destino que se mide, con su latencia actual y su minigráfico de las últim
 
 ## Últimos eventos
 
-Los incidentes recientes, del más nuevo al más viejo, con hace cuánto empezaron y cuánto duraron ("hace 2 h (5 min)"). Si un mismo problema se repite seguido, se agrupa en una sola línea (por ejemplo, "×4"). "Ver todos" lleva a **Incidentes**, con la evidencia completa de cada uno.
+Los incidentes recientes, del más nuevo al más viejo, con hace cuánto empezaron y cuánto duraron ("hace 2 h (5 min)"). Si un mismo problema se repite seguido, se agrupa en una sola línea (por ejemplo, "×4"). "Ver todos" lleva a **Incidentes**, con la evidencia completa de cada uno. Ahí podés filtrar por responsable: tu ISP, tu lado u otros.
 
 ## Dónde está el problema
 
@@ -75,6 +75,10 @@ Debajo del camino están:
 - **El incidente activo**, si hay uno, con su evidencia y **qué descarta la evidencia** (tu red local, el ruido de ICMP, un único sitio caído y, si conectaste el router por SNMP, el enlace lleno por tráfico propio) y qué no puede descartar.
 - **El resumen del día** y los botones del **informe para tu ISP** (en HTML o PDF).
 - **Cortes breves**: los problemas de menos de un minuto, que no llegan a ser incidente.
+
+## Detalle técnico
+
+Lo que mirás todo el tiempo queda siempre a la vista. Al final, **Cambios de camino**, **Calidad para llamadas**, **Tu enlace** y **Disponibilidad · 30 días** vienen plegados, con su dato principal en el título (por ejemplo, "No apta para llamadas · MOS 2.2", en rojo si anda mal). Tocá uno para abrirlo, o **Abrir todo** si querés ver siempre el detalle completo: el navegador lo recuerda.
 
 ## Tu enlace, llamadas, servicios y túneles
 

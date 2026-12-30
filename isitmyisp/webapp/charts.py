@@ -22,7 +22,7 @@ GROUP = {"ok": "good", "local": "you", "loop": "you", "saturation": "you", "acce
          "remote": "other", "dns": "other", "no_data": "none", "stale": "none",
          # tunnels and your own services
          "config": "you", "path_local": "you", "path_remote": "other", "unknown": "none", "service_down": "other",
-         "device_down": "you",
+         "device_down": "you", "silent": "none", "hub_offline": "none",
          "failover": "other", "speedtest": "none", "route_slower": "isp", "public_ip": "isp",
          "unstable_rekey": "you", "unstable_config": "you", "unstable_path_local": "you",
          "unstable_path_remote": "other", "unstable_unknown": "none"}

@@ -372,7 +372,10 @@ class Pages(WebAppBase):
 
     def test_card_folds_and_remembers(self):
         html = self.client.get("/").get_data(as_text=True)
-        self.assertIn('id="routes" open', html)              # open until you minimize it
+        self.assertIn('id="routes" aria-labelledby', html)   # folded: the title row says what happened
+        self.assertIn('class="fold-fact bad"', html)
+        self.client.get("/fold?card=routes&to=open")
+        self.assertIn('id="routes" open', self.client.get("/").get_data(as_text=True))
         r = self.client.get("/fold?card=routes&to=closed&next=/%23routes")
         self.assertEqual(r.status_code, 302)
         self.assertIn("fold_routes=closed", r.headers["Set-Cookie"])

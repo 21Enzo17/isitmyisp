@@ -4,7 +4,7 @@ description: Avisos por Telegram, email o webhook cuando se cae internet, un ser
 ---
 # Alertas
 
-Un mensaje cuando se cae internet, un servicio o un túnel. Cada uno dice **de quién es la culpa y qué hacer**. Se configuran en **Configuración → Avisos → Alertas** (o en el asistente) y cada canal tiene un botón para mandar una prueba.
+Un mensaje cuando se cae internet, un servicio o un túnel. Cada uno dice **de quién es la culpa y qué hacer**. Se configuran en **Configuración → Alertas** (o en el asistente) y cada canal tiene un botón para mandar una prueba.
 
 ## Cuándo avisa
 
@@ -44,5 +44,5 @@ Además de las alertas, isitmyisp puede mandarte **todos los meses el informe de
 ## Si una alerta no llega
 
 - Apretá **Mandar prueba**: el resultado de cada canal aparece arriba.
-- Si un envío real falla, el error queda a la vista en **Configuración → Avisos → Alertas**.
+- Si un envío real falla, el error queda a la vista en **Configuración → Alertas**.
 - Las contraseñas y los tokens nunca se muestran de vuelta: si dejás el campo vacío, se conserva el que estaba guardado.

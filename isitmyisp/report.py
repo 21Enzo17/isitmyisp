@@ -551,7 +551,8 @@ def svg_line(points: list[tuple[float, float]], start: float, end: float, color:
 # ------------------------------------------------------------------ report
 
 EVIDENCE_ES = [
-    ("home router", "router de tu casa"), ("ISP first hop", "primer salto del ISP"),
+    ("your network: OK at the same time (your router answered)", "tu red: bien al mismo tiempo (tu router respondió)"),
+    ("home router", "tu router"), ("ISP first hop", "primer salto del ISP"),
     ("% loss", "% de pérdida"), ("latency", "latencia"), ("vs usual", "vs. habitual"),
     ("your internet: OK at the same time", "tu internet: bien al mismo tiempo"), ("checks failed", "chequeos fallidos"),
     ("DNS failure", "falla de DNS"), ("timeout", "sin respuesta (timeout)"), ("connection refused", "conexión rechazada"),
@@ -561,7 +562,8 @@ EVIDENCE_ES = [
     ("duplicate replies (DUP) out of", "respuestas duplicadas (DUP) de"), ("gateway ping", "ping al gateway"),
     ("broadcast on your network card", "broadcast en tu placa de red"), ("broadcast on your router", "broadcast en tu router"),
     ("packets/s", "paquetes/s"), ("(usual", "(habitual"), ("gateway MAC changed", "la MAC del gateway cambió"),
-    (" times:", " veces:"),
+    (" times:", " veces:"), ("no reply to ping", "no responde ping"), ("provider: ", "proveedor: "),
+    ("the path to the far site changed just before it started", "el camino al otro sitio cambió justo antes de que empezara"),
     (": OK", ": bien"),
 ]
 
@@ -577,9 +579,22 @@ def _legacy_reason(m: re.Match) -> str:
                                              "BrokenPipeError", "IncompleteRead") else "network error")
 
 
+# whole sentences, whose words change places (tunnels.instability_details)
+_EVIDENCE_ES_RE = [
+    (re.compile(r"^(\d+) drops inside the tunnel since the stretch started"), r"\1 cortes dentro del túnel desde que empezó"),
+    (re.compile(r", (\d+) too short to count as an outage"), r", \1 demasiado cortos para contar como caída"),
+    (re.compile(r"^they repeat every (.+?) \(within 10%\)"), r"se repiten cada \1 (con 10% de margen)"),
+    (re.compile(r"\(outside the tunnel\): clean during (\d+) of them"), r"(por fuera del túnel): sin pérdida en \1 de ellos"),
+    (re.compile(r"\(outside the tunnel\): losing too during (\d+) of them"), r"(por fuera del túnel): también con pérdida en \1 de ellos"),
+    (re.compile(r"never answers ping outside the tunnel"), "nunca responde ping por fuera del túnel"),
+]
+
+
 def localize_evidence(line: str, lang: str) -> str:
     line = _LEGACY_REASON.sub(_legacy_reason, line)
     if lang == "es":
+        for pattern, es in _EVIDENCE_ES_RE:
+            line = pattern.sub(es, line)
         for en, es in EVIDENCE_ES:
             line = line.replace(en, es)
     return line

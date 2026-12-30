@@ -29,6 +29,7 @@ isitmyisp está pensado para correr meses en tu red. Por defecto **nunca manda t
 | Los destinos de internet, desde tu navegador | solo cuando apretás el botón en [Chequear desde este equipo](device-check.md) | pedidos HTTPS sin cookies desde esa PC o celular (no desde la sonda) | **no** |
 | Tu router por SNMP | solo si lo conectás | lectura de los contadores de la WAN y la CPU | **no** |
 | Telegram, tu servidor SMTP o tu webhook | solo si activás alertas | el texto de la alerta | **no** |
+| Tu [panel central](hub.md) | solo si conectás el monitor a uno | cada minuto: veredicto, incidentes con su evidencia, proveedor y cifras del día; y, salvo que lo destildes, las mediciones con los nombres y las direcciones de tus servicios, dispositivos y túneles | **no** |
 
 **Consumo de datos:** alrededor de 1,3 GB por mes con la configuración por defecto.
 

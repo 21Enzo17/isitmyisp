@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block head %}{% if not demo_static %}<meta http-equiv="refresh" content="30">{% endif %}{% endblock %}
+{% block title %}{{ t.hub_h }}{% endblock %}
+{% macro lamp(r) %}{# whose problem it is, as a colour and as a shape #}
+<span class="lamp g-{{ r.group }}" aria-hidden="true"><svg class="ico"><use href="#i-{{ 'check' if r.state == 'ok' else ('alert' if r.state in ('silent', 'problem') else 'wait') }}"/></svg></span>{% endmacro %}
+{% macro part(k, n) %}{{ t.hub_parts[k][0 if n == 1 else 1].format(n=n) }}{% endmacro %}
+{% block content %}
+{% set n = rows|length %}{% set bad = count.silent + count.cut %}
+{% if offline %}{% set grp, icon, head, sub = 'down', 'alert', t.hub_offline_h, t.advice[OFFLINE] %}
+{% elif bad or count.check %}{% set grp = 'down' if count.silent else (rows|selectattr('kind', 'equalto', 'cut' if count.cut else 'check')|first).group %}
+  {% set icon, head = 'alert', (t.hub_only_bad if bad and n == 1 else (t.hub_n_bad.format(n=bad, total=n) if bad else (t.hub_1_check if count.check == 1 else t.hub_n_check.format(n=count.check)))) %}
+  {% set parts = [] %}{% for k in (('silent', 'cut', 'check') if bad else ()) if count[k] %}{% set _ = parts.append(part(k, count[k])) %}{% endfor %}{% if seen %}{% set _ = parts.append(part('seen', seen)) %}{% endif %}
+  {% set sub = parts|join(' · ') if n > 1 else '' %}
+{% elif unsure %}{% set grp, icon, head, sub = 'none', 'wait', t.hub_unsure, t.hub_unsure_sub %}
+{% elif n and waiting == n %}{% set grp, icon, head, sub = 'none', 'wait', t.hub_none_yet, t.hub_none_yet_sub %}
+{% elif n %}{% set ok = n - waiting %}{% set grp, icon, head, sub = 'good', 'check', t.hub_all_ok, (t.hub_1_ok if ok == 1 else t.hub_n_ok.format(n=ok)) %}
+{% else %}{% set grp, icon, head, sub = 'none', 'globe', t.hub_empty_h, t.hub_empty_sub %}{% endif %}
+{% if n and muted and not demo %}
+<div class="wiz-banner" role="note"><p><b>{{ t.hub_muted }}</b> {{ t.hub_muted_sub }}</p>
+  {% if not readonly %}<a class="btn primary" href="{{ url_for('settings_page', tab='alerts') }}">{{ t.hub_muted_go }}</a>{% endif %}</div>
+{% endif %}
+<div class="hub-top">
+  <section class="verdict g-{{ grp }}" aria-labelledby="headline">
+    <span class="verdict-ico" aria-hidden="true"><svg class="ico"><use href="#i-{{ icon }}"/></svg></span>
+    <div><h1 id="headline" class="headline">{{ head }}</h1>{% if sub %}<p class="sub">{{ sub }}</p>{% endif %}</div>
+  </section>
+  <div class="dash-tools">{% if not readonly %}<a class="btn{{ '' if n else ' primary' }}" href="{{ url_for('hub_new') }}"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg>{{ t.hub_add }}</a>{% endif %}{% include "_theme.html" %}</div>
+</div>
+
+{% if rows %}
+{% if n > 1 and not demo_static %}
+<div class="hub-find">
+  <nav class="chips" aria-label="{{ t.hub_filter }}">{% for k in ('', 'silent', 'cut', 'check', 'nodata', 'ok') if not k or count[k] or show == k %}
+    <a class="chip-link" href="{{ url_for('dashboard', show=k or none, q=q or none) }}"{% if show == k %} aria-current="true"{% endif %}>{{ t.hub_kinds[k] }} <b>{{ count[k] if k else n }}</b></a>{% endfor %}</nav>
+  {% if n >= SEARCH_FROM or q %}<form class="hub-search" method="get" action="{{ url_for('dashboard') }}" role="search">{% if show %}<input type="hidden" name="show" value="{{ show }}">{% endif %}
+    <label class="vh" for="q">{{ t.hub_search }}</label><input type="search" id="q" name="q" value="{{ q }}" placeholder="{{ t.hub_search_ph }}" maxlength="60" autocomplete="off">
+    <button class="btn" type="submit">{{ t.hub_search }}</button></form>{% endif %}
+</div>
+{% endif %}
+<div class="card sites-card">
+{% if not shown %}<p class="muted">{{ t.hub_none_match }} <a href="{{ url_for('dashboard') }}">{{ t.hub_clear }}</a></p>{% else %}
+{# laid out as a grid so the whole row can be the link; the roles keep it a table for a screen reader #}
+<table class="sites" role="table">
+  <thead role="rowgroup"><tr role="row"><th role="columnheader">{{ t.hub_col.site }}</th><th role="columnheader">{{ t.hub_col.state }}</th><th role="columnheader">{{ t.hub_col.isp }}</th><th role="columnheader" class="num">{{ t.hub_col.avail }}</th><th role="columnheader" class="num">{{ t.hub_col.lat }}</th><th role="columnheader" class="num">{{ t.hub_col.seen }}</th></tr></thead>
+  <tbody role="rowgroup">
+  {% for r in shown %}{% set s = r.site %}{% set none_now = '—' if r.state == 'waiting' else t.hub_nodata %}
+  <tr role="row" class="is-{{ r.state }}">
+    <td role="cell" class="site-name">{{ lamp(r) }}<span><a href="{{ url_for('hub_site', site_id=s.id) }}">{{ s.name }}</a>{% if s.place %}<small>{{ s.place }}</small>{% endif %}</span></td>
+    <td role="cell" class="site-state"><b>{% if r.state == 'problem' %}{% if r.scope != t.scope_internet %}{{ r.scope }} · {% endif %}{{ r.code|cause }}{% else %}{{ t.hub_state[r.state] }}{% endif %}</b>
+      {% if r.state in ('silent', 'problem') %}<small>{{ r.since|since }}{% if r.more %}, {{ t.hub_more.format(n=r.more) }}{% endif %}</small>{% endif %}
+      {% if r.seen %}<span class="seen-tag">{{ t.hub_seen_by.format(name=r.seen.by) }}</span>{% endif %}</td>
+    <td role="cell" class="site-isp">{{ s.status.isp or '—' }}</td>
+    <td role="cell" class="num{{ '' if r.live else ' old' }}">{{ '%.1f%%'|format(s.status.availability_24h) if r.live and s.status.availability_24h is not none else none_now }}</td>
+    <td role="cell" class="num{{ '' if r.live else ' old' }}">{{ '%.0f ms'|format(s.status.latency_ms) if r.live and s.status.latency_ms is not none else none_now }}</td>
+    <td role="cell" class="num">{{ s.last_seen|ago if s.last_seen else t.hub_never }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>{% endif %}
+</div>
+{% endif %}
+{% endblock %}

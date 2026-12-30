@@ -20,12 +20,12 @@ from ..report import (
     is_cut,
 )
 from ..settings import Settings
-from ..store import Store
+from ..store import Incident, Store
 from . import charts
 
 ROLE_ORDER = {"home": 0, "isp": 1, "anchor": 2, "voip": 3, "tcp": 4, "dns": 5}
-CAUSE_CLASS = {"ok": "ok", "local": "warn", "access": "bad", "isp": "bad", "remote": "info", "dns": "info",
-               "no_data": "muted", "stale": "muted", "config": "warn", "path_local": "bad",
+CAUSE_CLASS = {"ok": "ok", "local": "warn", "access": "bad", "isp": "bad", "remote": "info", "dns": "info", "device_down": "warn",
+               "no_data": "muted", "stale": "muted", "silent": "bad", "hub_offline": "bad", "config": "warn", "path_local": "bad",
                "path_remote": "info", "unknown": "muted", "saturation": "warn", "loop": "warn", "speedtest": "muted",
                "route_slower": "bad", "public_ip": "bad", "unstable_rekey": "warn", "unstable_config": "warn",
                "unstable_path_local": "bad", "unstable_path_remote": "info", "unstable_unknown": "muted"}
@@ -373,14 +373,24 @@ class IncidentRow:
     count: int = 1      # back-to-back repeats of the same failure folded into this row
     first: float = 0.0  # when the earliest of them opened (== opened when count is 1)
 
+    @property
+    def who(self) -> str:
+        """Whose problem it was: isp | you | other (nobody's or unknown count as other)."""
+        group = charts.GROUP.get(self.code, "other")
+        return group if group in ("isp", "you") else "other"
+
 
 FOLD_SCOPES = ("service:", "device:", "tunnel:")   # a service failing 28 times in a night is one story
+
+
+def remote_summary_for(i: Incident, lang: str) -> str:
+    from ..texts import remote_summary
+    return remote_summary(i.evidence, lang) if i.code == "remote" else ""
 
 
 def incident_rows(store: Store, t: dict, days: int = 30, now: float | None = None,
                   lang: str = "en") -> list[IncidentRow]:
     from ..routes import diagnosis_lines
-    from ..texts import remote_summary
     now = now or time.time()
     rows: list[IncidentRow] = []
     keys: list[tuple] = []
@@ -397,13 +407,13 @@ def incident_rows(store: Store, t: dict, days: int = 30, now: float | None = Non
         keys.append(key)
         totals.append(i.duration(now))
         bare = i.scope.removeprefix("route:").removeprefix("unstable:")
-        scope = t["scope_internet"] if bare == "internet" else bare.split(":", 1)[-1]
+        scope = t["scope_internet"] if bare in ("internet", "failover", "public_ip") else bare.split(":", 1)[-1]
         rows.append(IncidentRow(i.id, i.details if i.code in ("access", "isp") else None, scope, i.code,
                                 CAUSE_CLASS.get(i.code, "muted"), i.opened, i.closed,
                                 fmt_duration(i.duration(now)), i.evidence[:3],
                                 store.drops(i.opened, i.closed or now)
                                 if (i.details or {}).get("intermittent") and i.scope == "internet" else 0,
-                                remote_summary(i.evidence, lang) if i.code == "remote" else "",
+                                remote_summary_for(i, lang),
                                 diagnosis_lines(store, i, lang), first=i.opened))
     return rows
 
@@ -505,7 +515,7 @@ def kpis(store: Store, windows, series, start: float, now: float) -> dict:
     prev_s = [r["rtt_median"] for r in store.samples_between(now - 2 * 86400, now - 86400, role="anchor")
               if r["rtt_median"] is not None]
     plat = statistics.median(prev_s) if prev_s else None
-    out["lat"] = {"value": lat, "delta": (lat - plat) if lat is not None and plat is not None else None,
+    out["lat"] = {"value": lat, "now": lats[-1] if lats else None, "delta": (lat - plat) if lat is not None and plat is not None else None,
                   "spark": charts.plot([(ts, v) for ts, _, v in series if v is not None], start, now, unit=" ms", floor=5)}
     return out
 

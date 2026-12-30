@@ -405,12 +405,13 @@ class Store:
 
     def incidents_to_alert(self) -> tuple[list[Incident], list[Incident]]:
         """(open incidents not alerted yet, closed incidents whose 'opened' alert went out but not the 'closed' one)."""
-        cols = "id, opened, closed, code, evidence, peak_loss, scope"
+        cols = "id, opened, closed, code, evidence, peak_loss, scope, details"
         with self._lock:
             opened = self.db.execute(f"SELECT {cols} FROM incidents WHERE closed IS NULL AND alerted = 0").fetchall()
             closed = self.db.execute(f"SELECT {cols} FROM incidents WHERE closed IS NOT NULL AND alerted = 1"
                                      " AND close_alerted = 0").fetchall()
-        mk = lambda r: Incident(r[0], r[1], r[2], r[3], json.loads(r[4]), r[5], r[6])  # noqa: E731
+        mk = lambda r: Incident(r[0], r[1], r[2], r[3], json.loads(r[4]), r[5], r[6],  # noqa: E731
+                                json.loads(r[7]) if r[7] else None)
         return [mk(r) for r in opened], [mk(r) for r in closed]
 
     def mark_alerted(self, incident_id: int, which: str) -> None:
